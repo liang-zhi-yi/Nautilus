@@ -1,0 +1,172 @@
+# 架构说明
+
+本文描述当前运行时结构（对应 `feature/shaders-polish` / `41fce51` 之后的代码状态）。所有路径均相对于仓库根目录。
+
+## 场景与节点树
+
+入口场景 [game/main.tscn](../game/main.tscn) 只保留节点结构与脚本引用；实际场景内容（`cabin.glb` 实例、灯光、反射探针、碰撞体、玩家、相机、手电、HUD 控件）由各模块在初始化时创建并挂到根节点 `Ballast` 下：
+
+```text
+Ballast (Node3D, game/scripts/main.gd)
+├── Materials (Node, game/scripts/cabin_materials.gd)
+├── Lighting (Node, game/scripts/cabin_lighting.gd)
+├── Collisions (Node, game/scripts/cabin_collisions.gd)
+├── Player (Node, game/scripts/player_controller.gd)
+├── Reel (Node, game/scripts/camera_reel.gd)
+├── Audio (AudioStreamPlayer, game/scripts/audio_controller.gd)
+├── Debug (Node, game/scripts/debug_tools.gd)
+└── HUD (CanvasLayer, layer=10, visible=false, game/scripts/hud.gd)
+```
+
+除 `Audio`（自身即播放器）与 `HUD`（自身即 `CanvasLayer`）外，其余节点是纯控制器；它们在 `setup(host)` 中把模型、灯光、碰撞体、`CharacterBody3D` 玩家、`Camera3D` 等 3D 节点直接 `add_child` 到 `Ballast`，以保持与原单脚本版本一致的可视节点顺序和渲染结果。控制器节点本身不承载 3D 变换。
+
+## 模块职责
+
+| 文件 | 职责 |
+|---|---|
+| [main.gd](../game/scripts/main.gd) | 入口与编排：持有各模块引用，决定初始化顺序与 CLI 模式分发；维护 `preview`/`record`/`cli_mode` 状态；负责 `InputMap` 输入分发、两段式 `Esc`、全屏切换、鼠标捕获切换、统一退出 `quit_game()` 与窗口关闭接管。 |
+| [cabin_materials.gd](../game/scripts/cabin_materials.gd) | 实例化 `cabin.glb` 并挂到根节点；遍历 `MeshInstance3D` 各表面，按材质名分组覆写（`Glow*` 查表与自发光、`GaugeGlass`、`Radar`、`Ocean`、metal），绑定 Shader uniform；返回 `GlowCool` 材质供照明切换使用；顶部集中声明模型锚点常量。 |
+| [cabin_lighting.gd](../game/scripts/cabin_lighting.gd) | 创建 `Environment`、`CameraAttributesPractical`（lens）、全部 `OmniLight3D`/`SpotLight3D`、全屏 Film `ColorRect`、`ReflectionProbe`；提供 `switch_power()`（`L` 键）与 `sweep_step(dt)` 扫灯动画。 |
+| [cabin_collisions.gd](../game/scripts/cabin_collisions.gd) | 创建舱体、地板/天花板、侧壁与工作台/控制台的静态 `StaticBody3D` + `BoxShape3D` 碰撞盒（`block()`）。 |
+| [player_controller.gd](../game/scripts/player_controller.gd) | 创建 `CharacterBody3D` 胶囊玩家、`Camera3D`、手电 `SpotLight3D`；处理鼠标视角、WASD/Shift 移动（`InputMap` 动作）、右键近看（DOF 与 FOV）、`set_low()` 性能模式（SSR/体积雾开关 + 3D 缩放）与 `apply_resolution()`。 |
+| [camera_reel.gd](../game/scripts/camera_reel.gd) | 20 秒运镜：`start()`/`end()`/`step(dt)`/`compose()`/`dolly()`；保存并恢复相机、FOV、手电、照明状态与 lens DOF；`record`（`reel` 参数）模式下结束时调用 `main.quit_game()`。 |
+| [audio_controller.gd](../game/scripts/audio_controller.gd) | 继承 `AudioStreamPlayer`；加载并循环播放 `hull.ogg`、0.9 秒淡入、`toggle_mute()`（`stream_paused`）、`shutdown()`（停播清空并等待 2 次音频 mix 周期）。 |
+| [debug_tools.gd](../game/scripts/debug_tools.gd) | CLI 自测与调试：`verify()`、`shots()`、`benchmark()`，以及 `dispatch()`/`press_key()` 输入模拟辅助；`verify()` 全程只输出 4 行 `check ...` 与 `checks failed <n>`，其余断言静默计数。 |
+| [hud.gd](../game/scripts/hud.gd) | `CanvasLayer` HUD：中心准星、左下操作提示条、顶部短时 toast；仅正常游玩启用，所有 CLI/preview 模式禁用；系统字体回退。 |
+
+## 启动初始化顺序与每帧流程
+
+`main.gd::_ready()` 的顺序与原始单脚本实现保持一致：
+
+1. `get_tree().auto_accept_quit = false`，由 `main` 接管窗口关闭请求。
+2. `materials.apply(self)`：加载 `cabin.glb` 并完成材质覆写，返回 `GlowCool` 材质作为 `cold`。
+3. `lighting.setup(self, cold)`：Environment、lens、灯光、Film 层与 ReflectionProbe。
+4. `collisions.setup(self)`：静态碰撞盒。
+5. `player.setup(self, lighting.env, lighting.lens)`：玩家胶囊、相机、手电、分辨率监听。
+6. `reel.setup(self, player.cam, lighting.lens, lighting, player, record)`：运镜引用与 `record` 标记。
+7. `audio.setup()`：加载 `hull.ogg`、循环播放、0.9 秒淡入到 -2.5 dB。
+8. `debug_tools.setup(self, lighting, player, audio, reel)`。
+9. `hud.setup(self, not cli_mode)`：`cli_mode` 为真时不构建 UI、不可见且关闭处理。
+10. 模式分发（优先级从高到低）：`reel` → `check` → `bench`/`lowbench`（`lowbench` 先 `player.set_low(true)`）→ `shots` → 正常游玩（设置鼠标捕获并 `hud.sync_state()`）。
+
+每帧：
+
+- `_process(dt)`：`lighting.sweep_step(dt)`，随后 `reel.step(dt)`。
+- `_physics_process(dt)`：`preview` 或 `reel.touring` 为真时直接返回，否则 `player.physics_step(dt)`。
+
+状态变量：
+
+- `cli_mode`：用户参数包含 `shots`/`check`/`bench`/`lowbench`/`reel` 任一 → 禁用 HUD，进入预览/工具流程。
+- `preview`：初始等于参数含 `shots`；各 CLI 模式分支中置为 `true`，用于在输入与物理层屏蔽玩家操作。
+- `record`：参数含 `reel`。
+
+## 统一退出与音频排空约定
+
+- 所有退出路径都走 `main.quit_game(code := 0)`：
+  - `Esc` 第二次按下（鼠标未捕获且非运镜）；
+  - 窗口关闭（`NOTIFICATION_WM_CLOSE_REQUEST`）；
+  - `check`/`shots`/`bench`/`lowbench` 完成（`check` 退出码为失败断言数，`shots` 失败也汇总非零）；
+  - `reel` 运镜录制结束。
+  - `_quitting` 标志防止重入。
+- `quit_game()` 先 `await audio.shutdown()`，再 `get_tree().quit(code)`。
+- `audio.shutdown()`：`stop()`、`stream = null`，然后等待 **2 次 `AudioServer` mix 周期**（通过 `AudioServer.get_time_since_last_mix()` 回落判定发生了新的 mix；`SHUTDOWN_TIMEOUT_MS = 1000` 兜底）后才返回。
+- 原因：`hull.ogg` 的 Ogg 播放实例（`OggPacketSequence`、`AudioStreamOggVorbis`、`AudioStreamPlaybackOggVorbis`、`OggPacketSequencePlayback`）及 `res://hull.ogg`、`res://hull.ogg::OggPacketSequence_*` 由音频线程持有；不等音频线程处理停播就退出会打印 `ObjectDB instances were leaked at exit` / `resources still in use at exit`。固定 0.25 秒等待在 CPU 竞争下会偶发失败，因此**不要改回固定延时**。
+- 实测现状：headless 单进程与 8 并发 `check` 均 0 泄漏；GUI 退出仅剩「已知限制」中的 7 RIDs Texture 引擎级告警。
+
+## InputMap 动作表
+
+定义在 [game/project.godot](../game/project.godot) 的 `[input]` 段，全部 `deadzone = 0.2`。移动动作按 `physical_keycode` 绑定（不受键盘布局影响），其余键盘动作按 `keycode` 绑定：
+
+| 动作 | 绑定 | 用途 |
+|---|---|---|
+| `move_forward` | `W`（physical） | 向前移动 |
+| `move_back` | `S`（physical） | 向后移动 |
+| `move_left` | `A`（physical） | 向左移动 |
+| `move_right` | `D`（physical） | 向右移动 |
+| `sprint` | `Shift` | 快走（1.64 → 2.77） |
+| `zoom` | 鼠标右键 | 近看（FOV 61 → 40 + DOF） |
+| `toggle_flashlight` | `F` | 开关手电 |
+| `toggle_lights` | `L` | 主照明 / 应急照明切换 |
+| `toggle_mute` | `M` | 静音开关 |
+| `toggle_perf` | `P` | 性能模式开关 |
+| `toggle_tour` | `C` | 开始 / 退出运镜 |
+| `toggle_fullscreen` | `F11` | 窗口 / 全屏切换 |
+| `release_mouse` | `Tab` | 释放鼠标 |
+| `back_or_quit` | `Esc` | 返回或退出（两段式） |
+| `exit_tour` | `Space` | 运镜中退出运镜 |
+
+`player_controller.gd` 使用 `Input.get_action_strength()`（WASD）与 `Input.is_action_pressed()`（`sprint`/`zoom`）；`main.gd` 使用 `event.is_action_pressed()` 分发按键。除 [debug_tools.gd](../game/scripts/debug_tools.gd) 构造模拟输入事件外，脚本中不再硬编码 keycode。
+
+## 输入状态机
+
+- `preview == true` 时 `handle_input()` 直接返回，CLI 模式不响应任何输入；此时 HUD 也处于禁用状态。
+- 键盘事件（`pressed && !echo`）按固定顺序判定：
+  1. `toggle_mute`（M）：切换 `audio.stream_paused` 并 toast。**任何状态**都可触发（包括运镜中）。
+  2. `toggle_fullscreen`（F11）：切换窗口/全屏并延迟调用 `apply_resolution()`。**任何状态**都可触发，不打断运镜。
+  3. `reel.touring == true`（运镜中）：仅 `toggle_tour`（C）、`back_or_quit`（Esc）、`exit_tour`（Space）调用 `reel.end()` 并 toast「退出运镜」；其余按键（WASD、Shift、L、F、P、Tab 等）直接忽略，既不退出运镜也不触发自身功能。
+  4. 非运镜：`toggle_tour`（C）→ `reel.start()` + toast「开始运镜」；`toggle_perf`（P）→ `player.set_low(not player.low)`；`back_or_quit`（Esc）→ `handle_back()`；`toggle_flashlight`（F）；`toggle_lights`（L）；`release_mouse`（Tab）→ `Input.mouse_mode = MOUSE_MODE_VISIBLE`。
+- 运镜状态 `reel.touring` 由 [camera_reel.gd](../game/scripts/camera_reel.gd) 维护：`dolly(t)` 持续 20 秒后自动 `end()`；`end()` 恢复 `saved_cam`、`cam.fov = 61`、手电可见性、照明电源与 lens DOF 参数。
+- `Esc` 两段式（`handle_back()`）：
+  - 运镜中：先由运镜分支 `reel.end()` 退出运镜，不退出程序；
+  - 非运镜且 `Input.mouse_mode == MOUSE_MODE_CAPTURED`：切换为 `MOUSE_MODE_VISIBLE`，HUD 提示条切到释放态并弹出 toast「按 Esc 再次退出 / 点击继续漫游」；
+  - 非运镜且鼠标未捕获：`quit_game()` 干净退出。
+- 鼠标与视角（非运镜）：任意鼠标键按下 → `MOUSE_MODE_CAPTURED`；仅捕获态下 `InputEventMouseMotion` 驱动 `player.look()`。`Tab` 只负责释放，不切换回捕获；点击鼠标恢复捕获。
+- 性能模式：`player.set_low(value)` 同时切换 `env.ssr_enabled`、`env.volumetric_fog_enabled` 并调用 `apply_resolution()`；`lowbench` 启动时即置为 `true`。
+
+## HUD（hud.gd）
+
+- `setup(main, not cli_mode)`：`enabled == false` 时仅设置 `visible = false`、`set_process(false)` 并直接返回，不创建任何 UI 节点；因此 `check`/`shots`/`bench`/`lowbench`/`reel` 不会出现 HUD，也不会污染截图或压测。
+- 正常游玩时构建：
+  - 中心 4×4 半透明准星点（仅在鼠标捕获且非运镜时可见）；
+  - 左下角低不透明度 `PanelContainer` + `Label` 操作提示条：捕获态显示完整键位，释放态切换为「Click 恢复视角 · Esc 退出」；
+  - 顶部居中 toast `PanelContainer`（1.6 秒后由绑定到面板的 `Tween` 自动隐藏；新 toast 会 kill 旧 Tween）：`L` 主照明/应急照明、`F` 手电开关、`M` 静音开关、`P` 性能模式、`C` 开始/退出运镜、`Esc` 释放提示。
+- 运镜期间 `_hud_root` 整体隐藏（准星与提示条），toast 仍可短暂显示；`_process` 只做 `Input.mouse_mode` 与 `reel.touring` 两次状态比较，无每帧分配；`_layout()` 在视口尺寸变化或文本变化时重排。
+- 字体：`SystemFont` 回退列表 `PingFang SC` / `Hiragino Sans GB` / `Microsoft YaHei` / `SimHei` / `Noto Sans CJK SC` / `WenQuanYi Micro Hei` / `sans-serif`。目标平台缺中文字体时中文可能回退为方框，英文部分仍可读。
+
+## Shader 与材质约定
+
+[cabin_materials.gd](../game/scripts/cabin_materials.gd) 遍历 `cabin.glb` 下所有 `MeshInstance3D` 的每个表面，按表面材质的 `resource_name`（为空时退回节点名）分组覆写：
+
+| 分组 / 判定 | 处理 |
+|---|---|
+| `Glow*` | 用 `GLOW_SETTINGS` 字典（`.get()` 防御查表）匹配 `GlowCool`/`GlowGreen`/`GlowHot`/`GlowBulb`，设置原材质的 `emission_enabled`/`emission`/`emission_energy_multiplier`；未知 `Glow*` 标签 `push_warning` 并保留原材质；`GlowCool` 材质作为 `cold` 传给 `cabin_lighting.gd`。 |
+| `GaugeGlass` | [glass.gdshader](../game/glass.gdshader)，绑定 `grime = WALL_MAPS[0]`。 |
+| `Radar` | [radar.gdshader](../game/radar.gdshader)，仅绑定 `radar_center`、`radar_radius`（**不绑定**它没有声明的 `grime`）。 |
+| `Ocean` | [ocean.gdshader](../game/ocean.gdshader)，绑定 `grime = WALL_MAPS[0]` 与 7 个 porthole uniform。 |
+| metal（`obj.name != "Markings"` 且 tag 不在 `Gasket`/`Stencil`/`Paper`/`Cord`） | [metal.gdshader](../game/metal.gdshader)，绑定 `sheet`/`bump`/`rough`/`m`/`r`/`tint`/`deck`/`stripe`/`grime` 与 3 个 `porthole_reflect_*`；`deck = (tag == "Diamond")`，`stripe = (tag == "Stripe")`；deck 用 `FLOOR_MAPS`，其余用 `WALL_MAPS`。 |
+| 默认 | 不覆写（`Markings` 及被跳过的标签保留 glb 原材质）。 |
+| 全屏 Film（非材质分组） | [film.gdshader](../game/film.gdshader) 由 [cabin_lighting.gd](../game/scripts/cabin_lighting.gd) 挂到全屏 `ColorRect`，`amount` 默认 1。 |
+
+### Uniform 默认值与镜像规则
+
+Shader 内写有默认值，同时 `cabin_materials.gd` 顶部用 `OCEAN_*` / `RADAR_*` / `METAL_*` 常量集中声明并显式 `set_shader_parameter()` 绑定；两处数值必须保持一致。**修改 `cabin.glb` 中舷窗或雷达几何后，必须同步更新常量与对应 shader 默认值。**
+
+| Shader | uniform | 默认值 / 绑定值 | 说明 |
+|---|---|---|---|
+| metal | `porthole_reflect_z0` | `.746` | 甲板青色反光第 1 个 Z 锚点 |
+| metal | `porthole_reflect_z1` | `2.235` | 第 2 个 Z 锚点 |
+| metal | `porthole_reflect_x` | `.72` | X 偏移 |
+| ocean | `porthole_z_front` | `2.23` | 前舷窗中心 Z（`world.z > threshold_front`） |
+| ocean | `porthole_z_mid` | `-.746` | 中舷窗中心 Z |
+| ocean | `porthole_z_aft` | `-2.235` | 后舷窗中心 Z（`world.z < threshold_aft`） |
+| ocean | `porthole_threshold_front` | `0.0` | 前后分段阈值 |
+| ocean | `porthole_threshold_aft` | `-1.48` | 前后分段阈值 |
+| ocean | `porthole_center_y` | `1.565` | 舷窗中心 Y |
+| ocean | `porthole_radius` | `.453` | 舷窗半径 |
+| radar | `radar_center` | `vec2(-.75, 1.61)` | 等价于原式 `(-pos.z + .75, pos.y - 1.61)` |
+| radar | `radar_radius` | `.363` | 雷达半径 |
+
+约定与注意事项：
+
+- `ocean.gdshader` 保留原有的分段阈值语义（`z > 0` → 前舷窗；`z < -1.48` → 后舷窗；其余 → 中舷窗），**不要**改成“按最近舷窗中心选择”：最近邻会在 `[-1.4905, -1.48)` 区间选中不同舷窗，改变画面。
+- `radar.gdshader` 的新公式 `(vec2(-pos.z, pos.y) - radar_center) / radar_radius` 与原式位级等价。
+- 纯清理/参数化分支必须保持视觉零变化；验证方式为 `--fixed-fps 60` 下对基线与改动分支各跑一次 `shots`，逐像素对比。`feature/shaders-polish`（`41fce51`）实测 7 张图 mean abs diff ≤ 0.0002、最大像素差 0–3、无像素差 > 2，与重复运行同一基线代码的噪声水平一致。
+
+## 已知限制
+
+1. **GUI（Metal）退出纹理 RID 告警**：GUI 模式退出时仍会打印基线既有的 `WARNING: 7 RIDs of type "Texture" were leaked.`（`rendering_device.cpp` 收尾阶段），属引擎渲染层残留；headless 模式没有该告警。音频/ObjectDB 退出泄漏已在 `feature/input-hud`（`c6414f2`）中修复。
+2. **导出预设**：[game/export_presets.cfg](../game/export_presets.cfg) 目前仅包含 Windows 预设，且 `custom_template/release` 指向未纳入版本库的 `work/template.exe`（可在本机放置匹配模板或清空该路径使用官方模板）；macOS/Linux 导出预设待 `feature/export-crossplatform`。
+3. **`L` 键照明范围**：`cabin_lighting.gd::switch_power()` 目前只切换部分灯组——`lights` 数组可见性（3 盏主顶灯 + fill + edge）、`emergency` 6 盏能量（0.38 ↔ 1.22）、`GlowCool` 自发光亮度（3.85 ↔ 0）与底色、`Environment.ambient_light_energy`（0.079 ↔ 0.054）。扫灯 `sweep_lights`（3 盏 `SpotLight3D`）、工作灯 `work_lamp`、舷窗 rim 灯、暖色辅灯与指示灯等保持常亮/原行为，属后续照明系统扩展点。
+4. **Blender 生成器跨平台**：[work/build.py](../work/build.py) 第 69–70 行硬编码 `C:/Windows/Fonts/impact.ttf`（Impact）与 `C:/Windows/Fonts/consolab.ttf`（Consolas Bold），macOS/Linux 无法直接重跑生成器；跨平台字体回退待 `feature/export-crossplatform`。
+5. **中文 HUD 字体**：依赖操作系统字体回退，未内置字体资产；无 CJK 字体的平台可能显示方框。
+6. **资产协作**：`Pressure.blend`、`game/cabin.glb` 与贴图未启用 Git LFS，禁止并行修改；规则见 [ROADMAP.md](ROADMAP.md)。

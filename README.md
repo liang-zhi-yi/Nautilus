@@ -4,11 +4,46 @@
 
 ## 运行
 
-用 Godot 4.7 导入本仓库的 game/project.godot，等待首次导入完成，按 F5 运行。
-游戏直接使用随仓库提供的 game/cabin.glb、贴图和环境音，运行时无需 Blender。
-导出 Windows 版本时可自行在本机放置匹配版本的 work/template.exe，或在导出预设中清空自定义发行模板路径并使用已安装的官方模板。
+用 Godot 4.7 导入本仓库的 [game/project.godot](game/project.godot)，等待首次导入完成，按 F5 运行。
+游戏直接使用随仓库提供的 [game/cabin.glb](game/cabin.glb)、贴图和环境音，运行时无需 Blender。
+导出 Windows 版本时可自行在本机放置匹配版本的 `work/template.exe`，或在导出预设中清空自定义发行模板路径并使用已安装的官方模板；当前 [game/export_presets.cfg](game/export_presets.cfg) 仅包含 Windows 预设，详见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-WASD 行走，鼠标环视，右键近看，Shift 快走。C 播放或退出运镜，L 切换照明，F 开关手电，M 静音，P 切换性能模式，F11 全屏，Esc 返回或退出。
+### 操作
+
+- `WASD` 行走，鼠标环视，右键近看，`Shift` 快走。
+- `C` 播放或退出运镜；运镜期间 `Space`、`Esc` 也可退出，`M` 切静音、`F11` 切全屏不会打断运镜。
+- `L` 切换照明，`F` 开关手电，`M` 静音，`P` 切换性能模式，`F11` 全屏，`Tab` 释放鼠标。
+- `Esc` 为两段式“返回或退出”：运镜中先退出运镜；鼠标已捕获时释放鼠标并在 HUD 提示“按 Esc 再次退出 / 点击继续漫游”；鼠标未捕获时再次按 `Esc` 干净退出游戏。点击鼠标可重新捕获视角。
+- 正常游玩时显示轻量 HUD：左下角操作提示、中心准星小点、状态切换时的短时 toast；所有命令行预览模式（`check`/`shots`/`bench`/`lowbench`/`reel`）下 HUD 完全隐藏。各动作的按键绑定定义在 [game/project.godot](game/project.godot) 的 `[input]` 段，详表见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+## 开发者命令行工具
+
+首次迁移或资源变更后先导入：
+
+~~~sh
+godot --headless --path game --import
+~~~
+
+以下命令在仓库根目录执行。`--` 之后是传给游戏脚本的用户参数，脚本按**不带前导 `-`** 的名字匹配：
+
+| 命令 | 作用 |
+|---|---|
+| `godot --headless --path game -- check` | 无头自检：输出 4 行 `check <方向> <坐标>` 与 `checks failed <n>`，进程退出码等于失败数 `n`（通过为 0），同时覆盖碰撞、输入、运镜与 HUD 隐藏断言。 |
+| `godot --path game -- shots` | 依次渲染 7 个固定机位并保存 PNG 到 `$NAUT_SHOTS`，每张输出 `captured <name> <fps>`。 |
+| `godot --path game -- bench` | 约 6.5 秒自动漫游采样，输出 `BENCH (<宽>, <高>) avgFPS <v> p95ms <v> tris <v>`。 |
+| `godot --path game -- lowbench` | 低画质模式（关闭 SSR 与体积雾、降低 3D 渲染缩放）下执行同样的基准测试。 |
+| `godot --path game -- reel` | 运镜录制模式：镜头巡游 20 秒后自动退出。 |
+
+- **参数不能带前导横线**：写成 `-- --check` 时用户参数是 `["--check"]`，不会命中任何模式，游戏会按正常交互启动并在无头环境中挂起（看起来像卡死）。`shots`/`bench`/`lowbench`/`reel` 同理。
+- **`NAUT_SHOTS` 行为**：`shots` 使用该环境变量作为输出目录。未设置、或路径无法创建（例如指向一个普通文件）时会打印清晰错误并以退出码 1 结束；目录不存在会自动创建；运行中写 PNG 失败也会报错并计入非零退出码。
+- 所有命令行模式都会禁用输入并隐藏 HUD；退出时统一先停止音频并等待 2 次 `AudioServer` mix 周期释放播放实例，因此 `check` 的实时耗时会略高于纯逻辑自检（约 0.5 秒量级）。
+
+## 项目结构
+
+- 入口场景为 [game/main.tscn](game/main.tscn)，入口脚本为 [game/scripts/main.gd](game/scripts/main.gd)。
+- 运行时代码位于 [game/scripts/](game/scripts/)：`main.gd`、`cabin_materials.gd`、`cabin_lighting.gd`、`cabin_collisions.gd`、`player_controller.gd`、`camera_reel.gd`、`audio_controller.gd`、`debug_tools.gd`、`hud.gd`。
+- 模块职责、节点树、启动顺序、`InputMap` 与状态机、Shader uniform 镜像规则见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+- 分支状态、后续路线图、多人协作与文件锁定约定见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
 ## 用 Git Worktree 协作
 
@@ -28,10 +63,13 @@ cd ../Nautilus-cabin
 git push -u origin feature/cabin
 ~~~
 
-## 资产
+分支命名、修改边界、提交前自测与资产锁定规则见 [docs/ROADMAP.md](docs/ROADMAP.md)。当前协作权限进度见 [Issue #1](https://github.com/liang-zhi-yi/Nautilus/issues/1)（`@Komorebi-GZM` 的写权限申请尚待仓库维护者处理，授权前只做本地提交、不推送）。
 
-- Pressure.blend 是可编辑场景。修改几何后请同步导出 game/cabin.glb。两种二进制文件都不便合并，请先协调编辑时间。
-- work/build.py 和 work/finish.py 用于从头生成几何，依赖 Windows 系统的 Impact 和 Consolas Bold 字体。运行生成器会覆盖 Pressure.blend 和 game/cabin.glb，请先提交手工修改。
+## 资产与已知限制
+
+- [Pressure.blend](Pressure.blend) 是可编辑场景，修改几何后请同步导出 [game/cabin.glb](game/cabin.glb)。两种二进制文件都不便合并，请先协调编辑时间并禁止并行修改；`Pressure.blend`、`game/cabin.glb` 与金属贴图（`game/metal_plate*.jpg`，合计约 41 MB）当前**未启用 Git LFS**（[.gitattributes](.gitattributes) 仅声明 `binary`），LFS 评估与锁定约定见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+- [work/build.py](work/build.py) 与 [work/finish.py](work/finish.py) 用于从头生成几何。其中 `work/build.py` 第 69–70 行硬编码了 Windows 字体路径（`C:/Windows/Fonts/impact.ttf` 即 Impact、`C:/Windows/Fonts/consolab.ttf` 即 Consolas Bold），macOS/Linux 无法直接重跑生成器；跨平台字体回退计划见 [docs/ROADMAP.md](docs/ROADMAP.md)。运行生成器会覆盖 `Pressure.blend` 与 `game/cabin.glb`，请先提交手工修改并确认已拿到资产锁。
 - 金属贴图来自 Poly Haven 的 [Metal Plate](https://polyhaven.com/a/metal_plate) 和 [Metal Plate 02](https://polyhaven.com/a/metal_plate_02)，使用 [CC0](https://polyhaven.com/license)。
-- game/hull.ogg 为 Sound 生成并经过均衡、增益和循环处理的环境音。
+- `game/hull.ogg` 为 Sound 生成并经过均衡、增益和循环处理的环境音。
+- 当前已知限制：GUI（Metal）退出时仍会出现基线既有的 `WARNING: 7 RIDs of type "Texture" were leaked.` 引擎渲染层残留告警（无头模式无此告警）；`game/export_presets.cfg` 仅有 Windows 预设且依赖未入库的 `work/template.exe`；`L` 键目前只切换部分灯组（主灯、应急灯、冷光与环境光），扫灯/工作灯/舷窗 rim 灯保持常亮，详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 - Godot 采用 MIT 许可，见 [许可文本](work/GODOT-LICENSE.txt) 和 [第三方许可清单](https://github.com/godotengine/godot/blob/4.7-stable/COPYRIGHT.txt)。
