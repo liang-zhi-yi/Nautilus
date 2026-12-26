@@ -78,8 +78,82 @@ func verify()->void:
         main.preview=true
     if not lighting.power or reel.touring or player.low or audio.stream_paused or not cam.transform.is_equal_approx(was):
         failures+=1
+    for action in ["move_forward","move_back","move_left","move_right","sprint","zoom","toggle_flashlight","toggle_lights","toggle_mute","toggle_perf","toggle_tour","toggle_fullscreen","release_mouse","back_or_quit","exit_tour"]:
+        if not InputMap.has_action(action) or InputMap.action_get_events(action).is_empty():
+            failures+=1
+    var probe=InputEventKey.new()
+    probe.physical_keycode=KEY_W
+    probe.keycode=KEY_W
+    if not probe.is_action("move_forward"):failures+=1
+    probe.physical_keycode=KEY_S
+    probe.keycode=KEY_S
+    if not probe.is_action("move_back"):failures+=1
+    probe.physical_keycode=KEY_A
+    probe.keycode=KEY_A
+    if not probe.is_action("move_left"):failures+=1
+    probe.physical_keycode=KEY_D
+    probe.keycode=KEY_D
+    if not probe.is_action("move_right"):failures+=1
+    probe.physical_keycode=0
+    probe.keycode=KEY_SHIFT
+    if not probe.is_action("sprint"):failures+=1
+    var zoom_probe=InputEventMouseButton.new()
+    zoom_probe.button_index=MOUSE_BUTTON_RIGHT
+    if not zoom_probe.is_action("zoom"):failures+=1
+    if main.hud.enabled or main.hud.visible:
+        failures+=1
+    press_key(KEY_C)
+    if not reel.touring:failures+=1
+    var w=InputEventKey.new()
+    w.keycode=KEY_W
+    w.physical_keycode=KEY_W
+    w.pressed=true
+    dispatch(w)
+    if not reel.touring:failures+=1
+    for code in [KEY_SHIFT,KEY_A,KEY_S,KEY_D,KEY_L,KEY_F,KEY_P,KEY_TAB]:
+        press_key(code)
+        if not reel.touring:failures+=1
+    var power_before=lighting.power
+    var lamp_before=player.lamp.visible
+    press_key(KEY_L)
+    press_key(KEY_F)
+    if lighting.power!=power_before or player.lamp.visible!=lamp_before or not reel.touring:failures+=1
+    press_key(KEY_M)
+    if not audio.stream_paused or not reel.touring:failures+=1
+    press_key(KEY_M)
+    if audio.stream_paused or not reel.touring:failures+=1
+    press_key(KEY_C)
+    if reel.touring:failures+=1
+    press_key(KEY_C)
+    if not reel.touring:failures+=1
+    press_key(KEY_SPACE)
+    if reel.touring:failures+=1
+    press_key(KEY_C)
+    if not reel.touring:failures+=1
+    press_key(KEY_ESCAPE)
+    if reel.touring or main._quitting:failures+=1
+    if not cam.transform.is_equal_approx(was):failures+=1
+    if not lighting.power or player.low or audio.stream_paused:failures+=1
+    Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+    if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+        press_key(KEY_ESCAPE)
+        if Input.mouse_mode!=Input.MOUSE_MODE_VISIBLE or main._quitting:failures+=1
+    else:
+        press_key(KEY_TAB)
+        if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:failures+=1
     print("checks failed ",failures)
     main.quit_game(failures)
+
+func dispatch(event)->void:
+    main.preview=false
+    main.handle_input(event)
+    main.preview=true
+
+func press_key(code:int)->void:
+    var event=InputEventKey.new()
+    event.keycode=code
+    event.pressed=true
+    dispatch(event)
 
 func benchmark()->void:
     var times=[]

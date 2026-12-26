@@ -7,9 +7,11 @@ extends Node3D
 @onready var reel=$Reel
 @onready var audio=$Audio
 @onready var debug_tools=$Debug
+@onready var hud=$HUD
 
 var preview:=OS.get_cmdline_user_args().has("shots")
 var record:=OS.get_cmdline_user_args().has("reel")
+var cli_mode:=OS.get_cmdline_user_args().has("shots") or OS.get_cmdline_user_args().has("check") or OS.get_cmdline_user_args().has("bench") or OS.get_cmdline_user_args().has("lowbench") or OS.get_cmdline_user_args().has("reel")
 var _quitting:=false
 
 func _ready():
@@ -21,6 +23,7 @@ func _ready():
     reel.setup(self,player.cam,lighting.lens,lighting,player,record)
     audio.setup()
     debug_tools.setup(self,lighting,player,audio,reel)
+    hud.setup(self,not cli_mode)
     if record:
         preview=true
         reel.start()
@@ -33,7 +36,9 @@ func _ready():
         preview=true
         debug_tools.benchmark()
     elif preview: debug_tools.shots()
-    else: Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+    else:
+        Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+        hud.sync_state()
 
 func _process(dt:float):
     lighting.sweep_step(dt)
@@ -49,32 +54,57 @@ func _unhandled_input(e):
 func handle_input(e):
     if preview:return
     if e is InputEventKey and e.pressed and not e.echo:
-        if e.keycode==KEY_M:
+        if e.is_action_pressed("toggle_mute"):
             audio.toggle_mute()
+            hud.show_toast("静音：开" if audio.stream_paused else "静音：关")
+            return
+        if e.is_action_pressed("toggle_fullscreen"):
+            toggle_fullscreen()
             return
         if reel.touring:
-            reel.end()
+            if e.is_action_pressed("toggle_tour") or e.is_action_pressed("back_or_quit") or e.is_action_pressed("exit_tour"):
+                reel.end()
+                hud.show_toast("退出运镜")
             return
-        if e.keycode==KEY_C:
+        if e.is_action_pressed("toggle_tour"):
             reel.start()
+            hud.show_toast("开始运镜")
             return
-        if e.keycode==KEY_P:
+        if e.is_action_pressed("toggle_perf"):
             player.set_low(not player.low)
+            hud.show_toast("性能模式：开" if player.low else "性能模式：关")
             return
-        match e.keycode:
-            KEY_ESCAPE:quit_game()
-            KEY_F:player.lamp.visible=not player.lamp.visible
-            KEY_L:lighting.switch_power()
-            KEY_F11:
-                var win=get_window()
-                if win:
-                    win.mode=Window.MODE_WINDOWED if win.mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
-                    player.apply_resolution.call_deferred()
-            KEY_TAB:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+        if e.is_action_pressed("back_or_quit"):
+            handle_back()
+            return
+        if e.is_action_pressed("toggle_flashlight"):
+            player.lamp.visible=not player.lamp.visible
+            hud.show_toast("手电：开" if player.lamp.visible else "手电：关")
+            return
+        if e.is_action_pressed("toggle_lights"):
+            lighting.switch_power()
+            hud.show_toast("主照明：开" if lighting.power else "应急照明")
+            return
+        if e.is_action_pressed("release_mouse"):
+            Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+            return
     if reel.touring:return
     if e is InputEventMouseButton and e.pressed:Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
     if e is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
         player.look(e.screen_relative)
+
+func toggle_fullscreen():
+    var win=get_window()
+    if win:
+        win.mode=Window.MODE_WINDOWED if win.mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+        player.apply_resolution.call_deferred()
+
+func handle_back():
+    if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+        Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+        hud.show_release_hint()
+    else:
+        quit_game()
 
 func _notification(what):
     if what==NOTIFICATION_WM_CLOSE_REQUEST:

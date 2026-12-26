@@ -54,16 +54,17 @@ func look(relative:Vector2)->void:
 func physics_step(dt:float)->void:
     var d=Vector3.ZERO
     if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
-        d=Vector3(int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A)),0,int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W))).normalized()
-    var speed=1.64 if not Input.is_key_pressed(KEY_SHIFT) else 2.77
+        d=Vector3(Input.get_action_strength("move_right")-Input.get_action_strength("move_left"),0,Input.get_action_strength("move_back")-Input.get_action_strength("move_forward")).normalized()
+    var speed=2.77 if Input.is_action_pressed("sprint") else 1.64
     pilot.velocity=pilot.velocity.move_toward(pilot.basis*d*speed,dt*12.)
     pilot.velocity.y=-.55
     pilot.move_and_slide()
     var move=pilot.get_real_velocity().length()
     step+=move*dt*4.9
     cam.position.y=lerpf(cam.position.y,1.59+sin(step)*.012*minf(move,1.),dt*10.)
-    lens.dof_blur_far_enabled=Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and not low
-    cam.fov=lerpf(cam.fov,40. if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) else 61.,dt*9.)
+    var zoom=Input.is_action_pressed("zoom")
+    lens.dof_blur_far_enabled=zoom and not low
+    cam.fov=lerpf(cam.fov,40. if zoom else 61.,dt*9.)
 
 func set_low(value:bool)->void:
     low=value

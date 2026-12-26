@@ -1,7 +1,8 @@
 extends AudioStreamPlayer
 
 const HULL_STREAM=preload("res://hull.ogg")
-const SHUTDOWN_DRAIN_SECONDS:=.25
+const SHUTDOWN_MIX_CYCLES:=2
+const SHUTDOWN_TIMEOUT_MS:=1000
 
 func setup()->void:
     var bed:AudioStreamOggVorbis=HULL_STREAM
@@ -17,5 +18,14 @@ func toggle_mute()->void:
 func shutdown()->void:
     stop()
     stream=null
-    if is_inside_tree():
-        await get_tree().create_timer(SHUTDOWN_DRAIN_SECONDS,true,false,true).timeout
+    if not is_inside_tree():return
+    var tree=get_tree()
+    var started=Time.get_ticks_msec()
+    var since=AudioServer.get_time_since_last_mix()
+    var mixes=0
+    while mixes<SHUTDOWN_MIX_CYCLES and Time.get_ticks_msec()-started<SHUTDOWN_TIMEOUT_MS:
+        await tree.process_frame
+        var elapsed=AudioServer.get_time_since_last_mix()
+        if elapsed<since:
+            mixes+=1
+        since=elapsed
