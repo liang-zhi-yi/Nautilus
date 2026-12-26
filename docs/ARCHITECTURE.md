@@ -25,13 +25,14 @@ Ballast (Node3D, game/scripts/main.gd)
 | 文件 | 职责 |
 |---|---|
 | [main.gd](../game/scripts/main.gd) | 入口与编排：持有各模块引用，决定初始化顺序与 CLI 模式分发；维护 `preview`/`record`/`cli_mode` 状态；负责 `InputMap` 输入分发、两段式 `Esc`、全屏切换、鼠标捕获切换、统一退出 `quit_game()` 与窗口关闭接管。 |
+| [quality.gd](../game/scripts/quality.gd) | 三档画质预设集中配置：`QUALITY_ULTRA`/`QUALITY_HIGH`/`QUALITY_LOW` 枚举、循环顺序 `ORDER`、预设名 `NAME`、HUD 文案 `LABEL` 与 `CONFIG`（SSR/体积雾/TAA/灯阴影/3D 目标宽度/DOF）。 |
 | [cabin_materials.gd](../game/scripts/cabin_materials.gd) | 实例化 `cabin.glb` 并挂到根节点；遍历 `MeshInstance3D` 各表面，按材质名分组覆写（`Glow*` 查表与自发光、`GaugeGlass`、`Radar`、`Ocean`、metal），绑定 Shader uniform；返回 `GlowCool` 材质供照明切换使用；顶部集中声明模型锚点常量。 |
-| [cabin_lighting.gd](../game/scripts/cabin_lighting.gd) | 创建 `Environment`、`CameraAttributesPractical`（lens）、全部 `OmniLight3D`/`SpotLight3D`、全屏 Film `ColorRect`、`ReflectionProbe`；提供 `switch_power()`（`L` 键）与 `sweep_step(dt)` 扫灯动画。 |
+| [cabin_lighting.gd](../game/scripts/cabin_lighting.gd) | 创建 `Environment`、`CameraAttributesPractical`（lens）、全部 `OmniLight3D`/`SpotLight3D`、全屏 Film `ColorRect`、`ReflectionProbe`；提供 `switch_power()`（`L` 键）、`sweep_step(dt)` 扫灯动画，以及 `register_light()`/`apply_quality()`（按预设切换 SSR/体积雾与阴影，仅恢复原始阴影灯集合）。 |
 | [cabin_collisions.gd](../game/scripts/cabin_collisions.gd) | 创建舱体、地板/天花板、侧壁与工作台/控制台的静态 `StaticBody3D` + `BoxShape3D` 碰撞盒（`block()`）。 |
-| [player_controller.gd](../game/scripts/player_controller.gd) | 创建 `CharacterBody3D` 胶囊玩家、`Camera3D`、手电 `SpotLight3D`；处理鼠标视角、WASD/Shift 移动（`InputMap` 动作）、右键近看（DOF 与 FOV）、`set_low()` 性能模式（SSR/体积雾开关 + 3D 缩放）与 `apply_resolution()`。 |
+| [player_controller.gd](../game/scripts/player_controller.gd) | 创建 `CharacterBody3D` 胶囊玩家、`Camera3D`、手电 `SpotLight3D`；处理鼠标视角、WASD/Shift 移动（`InputMap` 动作）、右键近看（DOF 与 FOV）；`apply_quality()` 切换 TAA、3D 目标宽度与 DOF，`apply_resolution()` 按当前预设计算缩放；`low` 为 `preset == QUALITY_LOW` 的只读属性。 |
 | [camera_reel.gd](../game/scripts/camera_reel.gd) | 20 秒运镜：`start()`/`end()`/`step(dt)`/`compose()`/`dolly()`；保存并恢复相机、FOV、手电、照明状态与 lens DOF；`record`（`reel` 参数）模式下结束时调用 `main.quit_game()`。 |
 | [audio_controller.gd](../game/scripts/audio_controller.gd) | 继承 `AudioStreamPlayer`；加载并循环播放 `hull.ogg`、0.9 秒淡入、`toggle_mute()`（`stream_paused`）、`shutdown()`（停播清空并等待 2 次音频 mix 周期）。 |
-| [debug_tools.gd](../game/scripts/debug_tools.gd) | CLI 自测与调试：`verify()`、`shots()`、`benchmark()`，以及 `dispatch()`/`press_key()` 输入模拟辅助；`verify()` 全程只输出 4 行 `check ...` 与 `checks failed <n>`，其余断言静默计数。 |
+| [debug_tools.gd](../game/scripts/debug_tools.gd) | CLI 自测与调试：`verify()`、`shots()`、`benchmark()`，以及 `dispatch()`/`press_key()` 输入模拟辅助；`verify()` 全程只输出 4 行 `check ...` 与 `checks failed <n>`，其余断言（含三档画质与阴影恢复）静默计数；`benchmark()` 在原有 `BENCH ...` 行前输出 `PRESET <NAME>` 行。 |
 | [hud.gd](../game/scripts/hud.gd) | `CanvasLayer` HUD：中心准星、左下操作提示条、顶部短时 toast；仅正常游玩启用，所有 CLI/preview 模式禁用；系统字体回退。 |
 
 ## 启动初始化顺序与每帧流程
@@ -43,11 +44,12 @@ Ballast (Node3D, game/scripts/main.gd)
 3. `lighting.setup(self, cold)`：Environment、lens、灯光、Film 层与 ReflectionProbe。
 4. `collisions.setup(self)`：静态碰撞盒。
 5. `player.setup(self, lighting.env, lighting.lens)`：玩家胶囊、相机、手电、分辨率监听。
-6. `reel.setup(self, player.cam, lighting.lens, lighting, player, record)`：运镜引用与 `record` 标记。
-7. `audio.setup()`：加载 `hull.ogg`、循环播放、0.9 秒淡入到 -2.5 dB。
-8. `debug_tools.setup(self, lighting, player, audio, reel)`。
-9. `hud.setup(self, not cli_mode)`：`cli_mode` 为真时不构建 UI、不可见且关闭处理。
-10. 模式分发（优先级从高到低）：`reel` → `check` → `bench`/`lowbench`（`lowbench` 先 `player.set_low(true)`）→ `shots` → 正常游玩（设置鼠标捕获并 `hud.sync_state()`）。
+6. `lighting.register_light(player.lamp)` 将手电登记进灯光管理（原始阴影灯集合），随后 `apply_quality(QUALITY_ULTRA)` 应用默认画质（与基线状态完全一致）。
+7. `reel.setup(self, player.cam, lighting.lens, lighting, player, record)`：运镜引用与 `record` 标记。
+8. `audio.setup()`：加载 `hull.ogg`、循环播放、0.9 秒淡入到 -2.5 dB。
+9. `debug_tools.setup(self, lighting, player, audio, reel)`。
+10. `hud.setup(self, not cli_mode)`：`cli_mode` 为真时不构建 UI、不可见且关闭处理。
+11. 模式分发（优先级从高到低）：`reel` → `check` → `bench`/`highbench`/`lowbench`（分别应用 ULTRA/HIGH/LOW 预设）→ `shots` → 正常游玩（设置鼠标捕获并 `hud.sync_state()`）。
 
 每帧：
 
@@ -56,7 +58,7 @@ Ballast (Node3D, game/scripts/main.gd)
 
 状态变量：
 
-- `cli_mode`：用户参数包含 `shots`/`check`/`bench`/`lowbench`/`reel` 任一 → 禁用 HUD，进入预览/工具流程。
+- `cli_mode`：用户参数包含 `shots`/`check`/`bench`/`highbench`/`lowbench`/`reel` 任一 → 禁用 HUD，进入预览/工具流程。
 - `preview`：初始等于参数含 `shots`；各 CLI 模式分支中置为 `true`，用于在输入与物理层屏蔽玩家操作。
 - `record`：参数含 `reel`。
 
@@ -65,7 +67,7 @@ Ballast (Node3D, game/scripts/main.gd)
 - 所有退出路径都走 `main.quit_game(code := 0)`：
   - `Esc` 第二次按下（鼠标未捕获且非运镜）；
   - 窗口关闭（`NOTIFICATION_WM_CLOSE_REQUEST`）；
-  - `check`/`shots`/`bench`/`lowbench` 完成（`check` 退出码为失败断言数，`shots` 失败也汇总非零）；
+  - `check`/`shots`/`bench`/`highbench`/`lowbench` 完成（`check` 退出码为失败断言数，`shots` 失败也汇总非零）；
   - `reel` 运镜录制结束。
   - `_quitting` 标志防止重入。
 - `quit_game()` 先 `await audio.shutdown()`，再 `get_tree().quit(code)`。
@@ -88,7 +90,7 @@ Ballast (Node3D, game/scripts/main.gd)
 | `toggle_flashlight` | `F` | 开关手电 |
 | `toggle_lights` | `L` | 主照明 / 应急照明切换 |
 | `toggle_mute` | `M` | 静音开关 |
-| `toggle_perf` | `P` | 性能模式开关 |
+| `toggle_perf` | `P` | 循环切换三档画质（ULTRA → HIGH → LOW） |
 | `toggle_tour` | `C` | 开始 / 退出运镜 |
 | `toggle_fullscreen` | `F11` | 窗口 / 全屏切换 |
 | `release_mouse` | `Tab` | 释放鼠标 |
@@ -104,22 +106,38 @@ Ballast (Node3D, game/scripts/main.gd)
   1. `toggle_mute`（M）：切换 `audio.stream_paused` 并 toast。**任何状态**都可触发（包括运镜中）。
   2. `toggle_fullscreen`（F11）：切换窗口/全屏并延迟调用 `apply_resolution()`。**任何状态**都可触发，不打断运镜。
   3. `reel.touring == true`（运镜中）：仅 `toggle_tour`（C）、`back_or_quit`（Esc）、`exit_tour`（Space）调用 `reel.end()` 并 toast「退出运镜」；其余按键（WASD、Shift、L、F、P、Tab 等）直接忽略，既不退出运镜也不触发自身功能。
-  4. 非运镜：`toggle_tour`（C）→ `reel.start()` + toast「开始运镜」；`toggle_perf`（P）→ `player.set_low(not player.low)`；`back_or_quit`（Esc）→ `handle_back()`；`toggle_flashlight`（F）；`toggle_lights`（L）；`release_mouse`（Tab）→ `Input.mouse_mode = MOUSE_MODE_VISIBLE`。
+  4. 非运镜：`toggle_tour`（C）→ `reel.start()` + toast「开始运镜」；`toggle_perf`（P）→ `cycle_quality()`（ULTRA → HIGH → LOW → ULTRA）并 toast 当前档位；`back_or_quit`（Esc）→ `handle_back()`；`toggle_flashlight`（F）；`toggle_lights`（L）；`release_mouse`（Tab）→ `Input.mouse_mode = MOUSE_MODE_VISIBLE`。
 - 运镜状态 `reel.touring` 由 [camera_reel.gd](../game/scripts/camera_reel.gd) 维护：`dolly(t)` 持续 20 秒后自动 `end()`；`end()` 恢复 `saved_cam`、`cam.fov = 61`、手电可见性、照明电源与 lens DOF 参数。
 - `Esc` 两段式（`handle_back()`）：
   - 运镜中：先由运镜分支 `reel.end()` 退出运镜，不退出程序；
   - 非运镜且 `Input.mouse_mode == MOUSE_MODE_CAPTURED`：切换为 `MOUSE_MODE_VISIBLE`，HUD 提示条切到释放态并弹出 toast「按 Esc 再次退出 / 点击继续漫游」；
   - 非运镜且鼠标未捕获：`quit_game()` 干净退出。
 - 鼠标与视角（非运镜）：任意鼠标键按下 → `MOUSE_MODE_CAPTURED`；仅捕获态下 `InputEventMouseMotion` 驱动 `player.look()`。`Tab` 只负责释放，不切换回捕获；点击鼠标恢复捕获。
-- 性能模式：`player.set_low(value)` 同时切换 `env.ssr_enabled`、`env.volumetric_fog_enabled` 并调用 `apply_resolution()`；`lowbench` 启动时即置为 `true`。
+- 画质切换（`P`）只在非运镜状态生效；运镜中 `P` 与其他非退出键一样被忽略。默认启动与 `bench` 使用 `ULTRA`，`highbench` 使用 `HIGH`，`lowbench` 使用 `LOW`（详见下节）。
+
+## 画质预设（feature/perf-tuning）
+
+三档预设集中定义在 [quality.gd](../game/scripts/quality.gd)，默认启动 `QUALITY_ULTRA`，保持原视觉基线不变。`main.apply_quality(preset)` 同步调用 `lighting.apply_quality(preset)` 与 `player.apply_quality(preset)`；`player.low` 等价于 `preset == QUALITY_LOW`，供既有 DOF/运镜判断复用。
+
+| 预设 | CLI | SSR | 体积雾 VF | TAA | 灯阴影 | 3D 目标宽度 | DOF | P 键 toast |
+|---|---|---|---|---|---|---|---|---|
+| `ULTRA`（默认） | `bench` | 开 | 开 | 开 | 仅原始 2 盏（主后顶 Omni + 手电 Spot） | 1600 | 允许 | 画质：极致（默认） |
+| `HIGH` | `highbench` | 关 | 开 | 开 | 全部关闭 | 1600 | 允许 | 画质：高 |
+| `LOW` | `lowbench` | 关 | 关 | 关 | 全部关闭 | 960 | 关闭 | 画质：性能（低分辨率） |
+
+- **阴影恢复防误开**：`cabin_lighting.gd` 维护 `managed_lights`（31 盏场景灯 + 登记的隐藏手电 = 32 个灯节点）与 `shadow_lights`（仅记录初始 `shadow_enabled == true` 的灯：主后顶 Omni 与手电 Spot，共 2 盏）。`apply_quality()` 对每盏灯设置 `l.shadow_enabled = cfg.shadows and l in shadow_lights`：切回 `ULTRA` 时只恢复这 2 盏，绝不会把 32 盏灯全部开阴影；`register_light()` 只在登记时阴影已开启才加入 `shadow_lights`。
+- **TAA 与分辨率**：`player.apply_quality()` 通过 `Viewport.use_taa` 切换 TAA；`apply_resolution()` 读取 `CONFIG[preset].target_width`，计算 `scaling_3d_scale = minf(1.0, target_width / max(1, win.size.x))`（1600×900 下 ULTRA/HIGH 为 1.0，LOW 为 0.6，即内部约 960×540）。LOW 还会立即关闭 lens 的 DOF，且 `physics_step()`/`camera_reel.compose()` 原有的 `not player.low` 判断阻止后续重新开启。
+- **三档共同保留**：Film 全屏叠加、ReflectionProbe、SSAO、Glow、全部 31 盏场景可见灯（灯光数量/位置/能量不变，手电仅在 `F` 时可见）、全部 `*.gdshader` 与 cull 设置。
+- **verify 断言**：`P` 键连续 3 次后必须回到 `ULTRA`；分别断言 HIGH/LOW/ULTRA 的 SSR/VF/TAA/`scaling_3d_scale`/DOF/`low` 状态；断言 `managed_lights.size() == 32`、`shadow_lights.size() == 2` 且含手电，并逐灯比对 `shadow_enabled`（ULTRA 仅 2 盏开、其他两档全关），防止阴影被误全开。`verify()` 的 stdout 行格式保持不变。
+- **基准输出**：`benchmark()` 在原有 `BENCH (<宽>, <高>) avgFPS <v> p95ms <v> tris <v>` 行之前新增独立一行 `PRESET <NAME>`，不改变原行格式；三档 CLI 均不带前导 `--`（`bench`/`highbench`/`lowbench`）。
 
 ## HUD（hud.gd）
 
-- `setup(main, not cli_mode)`：`enabled == false` 时仅设置 `visible = false`、`set_process(false)` 并直接返回，不创建任何 UI 节点；因此 `check`/`shots`/`bench`/`lowbench`/`reel` 不会出现 HUD，也不会污染截图或压测。
+- `setup(main, not cli_mode)`：`enabled == false` 时仅设置 `visible = false`、`set_process(false)` 并直接返回，不创建任何 UI 节点；因此 `check`/`shots`/`bench`/`highbench`/`lowbench`/`reel` 不会出现 HUD，也不会污染截图或压测。
 - 正常游玩时构建：
   - 中心 4×4 半透明准星点（仅在鼠标捕获且非运镜时可见）；
   - 左下角低不透明度 `PanelContainer` + `Label` 操作提示条：捕获态显示完整键位，释放态切换为「Click 恢复视角 · Esc 退出」；
-  - 顶部居中 toast `PanelContainer`（1.6 秒后由绑定到面板的 `Tween` 自动隐藏；新 toast 会 kill 旧 Tween）：`L` 主照明/应急照明、`F` 手电开关、`M` 静音开关、`P` 性能模式、`C` 开始/退出运镜、`Esc` 释放提示。
+  - 顶部居中 toast `PanelContainer`（1.6 秒后由绑定到面板的 `Tween` 自动隐藏；新 toast 会 kill 旧 Tween）：`L` 主照明/应急照明、`F` 手电开关、`M` 静音开关、`P` 画质：极致（默认）/画质：高/画质：性能（低分辨率）、`C` 开始/退出运镜、`Esc` 释放提示。
 - 运镜期间 `_hud_root` 整体隐藏（准星与提示条），toast 仍可短暂显示；`_process` 只做 `Input.mouse_mode` 与 `reel.touring` 两次状态比较，无每帧分配；`_layout()` 在视口尺寸变化或文本变化时重排。
 - 字体：`SystemFont` 回退列表 `PingFang SC` / `Hiragino Sans GB` / `Microsoft YaHei` / `SimHei` / `Noto Sans CJK SC` / `WenQuanYi Micro Hei` / `sans-serif`。目标平台缺中文字体时中文可能回退为方框，英文部分仍可读。
 

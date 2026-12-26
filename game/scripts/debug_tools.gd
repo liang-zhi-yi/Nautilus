@@ -1,5 +1,7 @@
 extends Node
 
+const Quality=preload("res://scripts/quality.gd")
+
 var main
 var lighting
 var player
@@ -68,7 +70,7 @@ func verify()->void:
             pass
         else:failures+=1
     var was=cam.transform
-    for keycode in [KEY_C,KEY_C,KEY_P,KEY_P,KEY_M,KEY_M]:
+    for keycode in [KEY_C,KEY_C,KEY_P,KEY_P,KEY_P,KEY_M,KEY_M]:
         var event=InputEventKey.new()
         event.keycode=keycode
         event.pressed=true
@@ -134,6 +136,28 @@ func verify()->void:
     if reel.touring or main._quitting:failures+=1
     if not cam.transform.is_equal_approx(was):failures+=1
     if not lighting.power or player.low or audio.stream_paused:failures+=1
+    var baseline_shadow_lights=lighting.shadow_lights.size()
+    if main.quality!=Quality.QUALITY_ULTRA or not lighting.env.ssr_enabled or not lighting.env.volumetric_fog_enabled or not get_viewport().use_taa or player.low:
+        failures+=1
+    if baseline_shadow_lights!=2 or lighting.managed_lights.size()!=32 or player.lamp not in lighting.shadow_lights:
+        failures+=1
+    if not shadow_state_matches(true):
+        failures+=1
+    press_key(KEY_P)
+    if main.quality!=Quality.QUALITY_HIGH or lighting.env.ssr_enabled or not lighting.env.volumetric_fog_enabled or not get_viewport().use_taa or player.low:
+        failures+=1
+    if not shadow_state_matches(false) or not is_equal_approx(get_viewport().scaling_3d_scale,target_scale(Quality.CONFIG[Quality.QUALITY_HIGH].target_width)):
+        failures+=1
+    press_key(KEY_P)
+    if main.quality!=Quality.QUALITY_LOW or lighting.env.ssr_enabled or lighting.env.volumetric_fog_enabled or get_viewport().use_taa or not player.low:
+        failures+=1
+    if not shadow_state_matches(false) or player.lens.dof_blur_far_enabled or not is_equal_approx(get_viewport().scaling_3d_scale,target_scale(Quality.CONFIG[Quality.QUALITY_LOW].target_width)):
+        failures+=1
+    press_key(KEY_P)
+    if main.quality!=Quality.QUALITY_ULTRA or not lighting.env.ssr_enabled or not lighting.env.volumetric_fog_enabled or not get_viewport().use_taa or player.low or not shadow_state_matches(true):
+        failures+=1
+    if lighting.shadow_lights.size()!=baseline_shadow_lights:
+        failures+=1
     Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
     if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
         press_key(KEY_ESCAPE)
@@ -155,6 +179,25 @@ func press_key(code:int)->void:
     event.pressed=true
     dispatch(event)
 
+func shadow_state_matches(ultra:bool)->bool:
+    var enabled_count=0
+    for l in lighting.managed_lights:
+        var should_be_lit=l in lighting.shadow_lights
+        if ultra:
+            if l.shadow_enabled!=should_be_lit:return false
+        elif l.shadow_enabled:
+            return false
+        if l.shadow_enabled:
+            enabled_count+=1
+    if ultra:
+        return enabled_count==lighting.shadow_lights.size()
+    return enabled_count==0
+
+func target_scale(target_width:int)->float:
+    var win=player.get_window()
+    if win==null:return 1.
+    return minf(1.,float(target_width)/maxi(1,win.size.x))
+
 func benchmark()->void:
     var times=[]
     for i in 55: await RenderingServer.frame_post_draw
@@ -169,5 +212,6 @@ func benchmark()->void:
         times.append((now-last)*.001)
         last=now
     times.sort()
+    print("PRESET ",Quality.NAME[main.quality])
     print("BENCH ",get_viewport().size," avgFPS ",1000000.*times.size()/(last-t0)," p95ms ",times[int(.95*times.size())]," tris ",Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
     main.quit_game()

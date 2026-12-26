@@ -12,9 +12,9 @@
 
 - `WASD` 行走，鼠标环视，右键近看，`Shift` 快走。
 - `C` 播放或退出运镜；运镜期间 `Space`、`Esc` 也可退出，`M` 切静音、`F11` 切全屏不会打断运镜。
-- `L` 切换照明，`F` 开关手电，`M` 静音，`P` 切换性能模式，`F11` 全屏，`Tab` 释放鼠标。
+- `L` 切换照明，`F` 开关手电，`M` 静音，`P` 循环切换三档画质（`极致（默认）` → `高` → `性能（低分辨率）`，默认为原视觉基线），`F11` 全屏，`Tab` 释放鼠标。
 - `Esc` 为两段式“返回或退出”：运镜中先退出运镜；鼠标已捕获时释放鼠标并在 HUD 提示“按 Esc 再次退出 / 点击继续漫游”；鼠标未捕获时再次按 `Esc` 干净退出游戏。点击鼠标可重新捕获视角。
-- 正常游玩时显示轻量 HUD：左下角操作提示、中心准星小点、状态切换时的短时 toast；所有命令行预览模式（`check`/`shots`/`bench`/`lowbench`/`reel`）下 HUD 完全隐藏。各动作的按键绑定定义在 [game/project.godot](game/project.godot) 的 `[input]` 段，详表见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+- 正常游玩时显示轻量 HUD：左下角操作提示、中心准星小点、状态切换时的短时 toast；所有命令行预览模式（`check`/`shots`/`bench`/`highbench`/`lowbench`/`reel`）下 HUD 完全隐藏。各动作的按键绑定定义在 [game/project.godot](game/project.godot) 的 `[input]` 段，详表见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 开发者命令行工具
 
@@ -30,18 +30,25 @@ godot --headless --path game --import
 |---|---|
 | `godot --headless --path game -- check` | 无头自检：输出 4 行 `check <方向> <坐标>` 与 `checks failed <n>`，进程退出码等于失败数 `n`（通过为 0），同时覆盖碰撞、输入、运镜与 HUD 隐藏断言。 |
 | `godot --path game -- shots` | 依次渲染 7 个固定机位并保存 PNG 到 `$NAUT_SHOTS`，每张输出 `captured <name> <fps>`。 |
-| `godot --path game -- bench` | 约 6.5 秒自动漫游采样，输出 `BENCH (<宽>, <高>) avgFPS <v> p95ms <v> tris <v>`。 |
-| `godot --path game -- lowbench` | 低画质模式（关闭 SSR 与体积雾、降低 3D 渲染缩放）下执行同样的基准测试。 |
+| `godot --path game -- bench` | 使用 `ULTRA`（默认）预设进行约 6.5 秒自动漫游采样，输出 `BENCH (<宽>, <高>) avgFPS <v> p95ms <v> tris <v>`（此前另有一行 `PRESET <NAME>`）。 |
+| `godot --path game -- highbench` | 使用 `HIGH` 预设执行同样的基准测试（关闭 SSR 与全部灯阴影，保留体积雾、TAA 与 1600 目标宽度，详见下方画质预设）。 |
+| `godot --path game -- lowbench` | 使用 `LOW` 预设执行同样的基准测试（关闭 SSR、体积雾、TAA、全部灯阴影与 DOF，3D 目标宽度 960）。 |
 | `godot --path game -- reel` | 运镜录制模式：镜头巡游 20 秒后自动退出。 |
 
-- **参数不能带前导横线**：写成 `-- --check` 时用户参数是 `["--check"]`，不会命中任何模式，游戏会按正常交互启动并在无头环境中挂起（看起来像卡死）。`shots`/`bench`/`lowbench`/`reel` 同理。
+画质预设与 `P` 键循环（默认 `ULTRA`，与基线画面一致）：
+
+- `ULTRA`（默认启动 / `bench`）：SSR、体积雾、TAA、原始 2 盏灯阴影（主后顶 Omni + 手电 Spot）全开；3D 目标宽度 1600；允许右键/运镜 DOF。
+- `HIGH`（`highbench` / 按 `P` 一次）：关闭 SSR 与全部灯阴影；保留体积雾、TAA、SSAO、Glow、ReflectionProbe、Film、全部 31 盏可见灯；目标宽度 1600；允许 DOF。
+- `LOW`（`lowbench` / 再按 `P` 一次）：关闭 SSR、体积雾、TAA、全部灯阴影与 DOF；保留 SSAO、Glow、ReflectionProbe、Film、全部灯光数量；3D 目标宽度 960（1600×900 下内部约 960×540）。
+
+- **参数不能带前导横线**：写成 `-- --check` 时用户参数是 `["--check"]`，不会命中任何模式，游戏会按正常交互启动并在无头环境中挂起（看起来像卡死）。`shots`/`bench`/`highbench`/`lowbench`/`reel` 同理。
 - **`NAUT_SHOTS` 行为**：`shots` 使用该环境变量作为输出目录。未设置、或路径无法创建（例如指向一个普通文件）时会打印清晰错误并以退出码 1 结束；目录不存在会自动创建；运行中写 PNG 失败也会报错并计入非零退出码。
 - 所有命令行模式都会禁用输入并隐藏 HUD；退出时统一先停止音频并等待 2 次 `AudioServer` mix 周期释放播放实例，因此 `check` 的实时耗时会略高于纯逻辑自检（约 0.5 秒量级）。
 
 ## 项目结构
 
 - 入口场景为 [game/main.tscn](game/main.tscn)，入口脚本为 [game/scripts/main.gd](game/scripts/main.gd)。
-- 运行时代码位于 [game/scripts/](game/scripts/)：`main.gd`、`cabin_materials.gd`、`cabin_lighting.gd`、`cabin_collisions.gd`、`player_controller.gd`、`camera_reel.gd`、`audio_controller.gd`、`debug_tools.gd`、`hud.gd`。
+- 运行时代码位于 [game/scripts/](game/scripts/)：`main.gd`、`quality.gd`（三档画质预设集中配置）、`cabin_materials.gd`、`cabin_lighting.gd`、`cabin_collisions.gd`、`player_controller.gd`、`camera_reel.gd`、`audio_controller.gd`、`debug_tools.gd`、`hud.gd`。
 - 模块职责、节点树、启动顺序、`InputMap` 与状态机、Shader uniform 镜像规则见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 - 分支状态、后续路线图、多人协作与文件锁定约定见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 

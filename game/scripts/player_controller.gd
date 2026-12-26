@@ -1,9 +1,14 @@
 extends Node
 
+const Quality=preload("res://scripts/quality.gd")
+
 var pilot:=CharacterBody3D.new()
 var cam:=Camera3D.new()
 var lamp:=SpotLight3D.new()
-var low:=false
+var preset:=Quality.QUALITY_ULTRA
+var low:bool:
+    get:
+        return preset==Quality.QUALITY_LOW
 var step:=0.0
 var pitch:=-0.072
 var yaw:=.15
@@ -66,14 +71,18 @@ func physics_step(dt:float)->void:
     lens.dof_blur_far_enabled=zoom and not low
     cam.fov=lerpf(cam.fov,40. if zoom else 61.,dt*9.)
 
-func set_low(value:bool)->void:
-    low=value
-    if env:
-        env.ssr_enabled=not low
-        env.volumetric_fog_enabled=not low
+func apply_quality(quality:int)->void:
+    preset=quality
+    var cfg=Quality.CONFIG[quality]
+    var viewport=get_viewport()
+    if viewport:
+        viewport.use_taa=cfg.taa
+    if not cfg.dof:
+        lens.dof_blur_far_enabled=false
     apply_resolution()
 
 func apply_resolution()->void:
     var win=get_window()
     if win==null:return
-    get_viewport().scaling_3d_scale=minf(1.,(1280. if low else 1600.)/maxi(1,win.size.x))
+    var target_width=Quality.CONFIG[preset].target_width
+    get_viewport().scaling_3d_scale=minf(1.,float(target_width)/maxi(1,win.size.x))

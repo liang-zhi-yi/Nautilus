@@ -1,16 +1,20 @@
 extends Node
 
 const FILM_SHADER=preload("res://film.gdshader")
+const Quality=preload("res://scripts/quality.gd")
 
 var env:=Environment.new()
 var lens:=CameraAttributesPractical.new()
 var lights:Array[OmniLight3D]=[]
 var emergency:Array[OmniLight3D]=[]
 var sweep_lights:Array[SpotLight3D]=[]
+var managed_lights:Array[Light3D]=[]
+var shadow_lights:Array[Light3D]=[]
 var work_lamp:OmniLight3D
 var power:=true
 var cold:StandardMaterial3D
 var scene_clock:=0.0
+var preset:=Quality.QUALITY_ULTRA
 
 func setup(host:Node3D,cold_material:StandardMaterial3D)->void:
     cold=cold_material
@@ -59,6 +63,7 @@ func setup(host:Node3D,cold_material:StandardMaterial3D)->void:
         rim.light_specular=.013
         var ray=SpotLight3D.new()
         host.add_child(ray)
+        managed_lights.append(ray)
         ray.position=Vector3(2.02,1.81,z)
         ray.look_at(Vector3(-1.,-.59,z-.54))
         ray.light_color=Color("75d9ec")
@@ -100,6 +105,9 @@ func setup(host:Node3D,cold_material:StandardMaterial3D)->void:
     probe.interior=true
     probe.intensity=1.24
     host.add_child(probe)
+    for l in managed_lights:
+        if l.shadow_enabled:
+            shadow_lights.append(l)
 
 func globe(host:Node3D,pos:Vector3,col:String,energy:float,dist:float,shadow:=false)->OmniLight3D:
     var a=OmniLight3D.new()
@@ -114,7 +122,21 @@ func globe(host:Node3D,pos:Vector3,col:String,energy:float,dist:float,shadow:=fa
     a.light_volumetric_fog_energy=.32
     a.light_specular=.75 if shadow else .215
     host.add_child(a)
+    managed_lights.append(a)
     return a
+
+func register_light(light:Light3D)->void:
+    if light==null:return
+    if light not in managed_lights:managed_lights.append(light)
+    if light.shadow_enabled and light not in shadow_lights:shadow_lights.append(light)
+
+func apply_quality(quality:int)->void:
+    preset=quality
+    var cfg=Quality.CONFIG[quality]
+    env.ssr_enabled=cfg.ssr
+    env.volumetric_fog_enabled=cfg.volumetric_fog
+    for l in managed_lights:
+        l.shadow_enabled=cfg.shadows and l in shadow_lights
 
 func switch_power()->void:
     power=not power

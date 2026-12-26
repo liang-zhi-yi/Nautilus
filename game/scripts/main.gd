@@ -1,5 +1,7 @@
 extends Node3D
 
+const Quality=preload("res://scripts/quality.gd")
+
 @onready var materials=$Materials
 @onready var lighting=$Lighting
 @onready var collisions=$Collisions
@@ -11,7 +13,8 @@ extends Node3D
 
 var preview:=OS.get_cmdline_user_args().has("shots")
 var record:=OS.get_cmdline_user_args().has("reel")
-var cli_mode:=OS.get_cmdline_user_args().has("shots") or OS.get_cmdline_user_args().has("check") or OS.get_cmdline_user_args().has("bench") or OS.get_cmdline_user_args().has("lowbench") or OS.get_cmdline_user_args().has("reel")
+var cli_mode:=OS.get_cmdline_user_args().has("shots") or OS.get_cmdline_user_args().has("check") or OS.get_cmdline_user_args().has("bench") or OS.get_cmdline_user_args().has("highbench") or OS.get_cmdline_user_args().has("lowbench") or OS.get_cmdline_user_args().has("reel")
+var quality:=Quality.QUALITY_ULTRA
 var _quitting:=false
 
 func _ready():
@@ -20,6 +23,8 @@ func _ready():
     lighting.setup(self,cold)
     collisions.setup(self)
     player.setup(self,lighting.env,lighting.lens)
+    lighting.register_light(player.lamp)
+    apply_quality(Quality.QUALITY_ULTRA)
     reel.setup(self,player.cam,lighting.lens,lighting,player,record)
     audio.setup()
     debug_tools.setup(self,lighting,player,audio,reel)
@@ -30,9 +35,11 @@ func _ready():
     elif OS.get_cmdline_user_args().has("check"):
         preview=true
         debug_tools.verify()
-    elif OS.get_cmdline_user_args().has("bench") or OS.get_cmdline_user_args().has("lowbench"):
-        if OS.get_cmdline_user_args().has("lowbench"):
-            player.set_low(true)
+    elif OS.get_cmdline_user_args().has("bench") or OS.get_cmdline_user_args().has("highbench") or OS.get_cmdline_user_args().has("lowbench"):
+        if OS.get_cmdline_user_args().has("highbench"):
+            apply_quality(Quality.QUALITY_HIGH)
+        elif OS.get_cmdline_user_args().has("lowbench"):
+            apply_quality(Quality.QUALITY_LOW)
         preview=true
         debug_tools.benchmark()
     elif preview: debug_tools.shots()
@@ -71,8 +78,7 @@ func handle_input(e):
             hud.show_toast("开始运镜")
             return
         if e.is_action_pressed("toggle_perf"):
-            player.set_low(not player.low)
-            hud.show_toast("性能模式：开" if player.low else "性能模式：关")
+            cycle_quality()
             return
         if e.is_action_pressed("back_or_quit"):
             handle_back()
@@ -92,6 +98,16 @@ func handle_input(e):
     if e is InputEventMouseButton and e.pressed:Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
     if e is InputEventMouseMotion and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
         player.look(e.screen_relative)
+
+func apply_quality(preset:int)->void:
+    quality=preset
+    lighting.apply_quality(preset)
+    player.apply_quality(preset)
+
+func cycle_quality()->void:
+    var index=Quality.ORDER.find(quality)
+    apply_quality(Quality.ORDER[(index+1)%Quality.ORDER.size()])
+    hud.show_toast(Quality.LABEL[quality])
 
 func toggle_fullscreen():
     var win=get_window()
