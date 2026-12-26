@@ -1,5 +1,12 @@
 shader_type spatial;
 uniform sampler2D grime: source_color, filter_linear_mipmap, repeat_enable;
+uniform float porthole_z_front = 2.23;
+uniform float porthole_z_mid = -.746;
+uniform float porthole_z_aft = -2.235;
+uniform float porthole_threshold_front = 0.0;
+uniform float porthole_threshold_aft = -1.48;
+uniform float porthole_center_y = 1.565;
+uniform float porthole_radius = .453;
 varying vec3 world;
 void vertex(){world=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;}
 float h(vec2 p){vec3 v=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
@@ -11,8 +18,8 @@ float spray(vec2 u){
  return smoothstep(.5,.99,s)*(1.-smoothstep(.06,.115,d))*(.32+f.y*5.8);
 }
 void fragment(){
- vec2 centre=vec2(world.z>0.?2.23:(world.z< -1.48?-2.235:-.746),1.565);
- vec2 c=(world.zy-centre)/.453;
+ vec2 centre=vec2(world.z>porthole_threshold_front?porthole_z_front:(world.z< porthole_threshold_aft?porthole_z_aft:porthole_z_mid),porthole_center_y);
+ vec2 c=(world.zy-centre)/porthole_radius;
  float rim=smoothstep(.54,1.03,length(c));
  vec2 uv0=world.zy;
  vec3 dust=texture(grime,uv0*vec2(1.2,.53)).rgb;
@@ -49,7 +56,6 @@ void fragment(){
  }
  float drop=spray(uv0*21.)+spray(uv0*51.)*.71+spray(uv0*99.)*.46;
  float opacity=.5+rim*.54;
- float fresnel=pow(1.-abs(ray.x),2.);
  float arc=c.y+.25*c.x*c.x-.34*ray.y; float strip=smoothstep(.66,.73,arc)*(1.-smoothstep(.75,.84,arc))*max(0.,1.-abs(c.x-.22+ray.z*.61)*2.1);
  vec3 glass=vec3(.078,.11,.126)*(dust.r*.29+strip*.56+max(drop,0.)*2.5)*opacity;
  EMISSION=sea*(1.-rim*.78)*1.73+glass;
@@ -57,4 +63,3 @@ void fragment(){
  ROUGHNESS=.17+.36*dust.r;
  METALLIC=.15; SPECULAR=.017+.014*rim;
 }
-

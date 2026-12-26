@@ -8,6 +8,9 @@ uniform float m;
 uniform float r;
 uniform bool deck;
 uniform bool stripe;
+uniform float porthole_reflect_z0 = .746;
+uniform float porthole_reflect_z1 = 2.235;
+uniform float porthole_reflect_x = .72;
 varying vec3 wp;
 varying float flank;
 void vertex(){
@@ -38,7 +41,6 @@ void fragment(){
  NORMAL_MAP_DEPTH=.54;
  if(deck||stripe){
     float mask=texture(grime,wp.xz*vec2(.45,.22)+.412).r;
-    float damp=smoothstep(.082,.109,patina*.58+mask*.57+.025*abs(wp.x));
     float wet=smoothstep(.041,.105,patina*.6+mask*.57+.02*abs(wp.x));
     NORMAL_MAP_DEPTH=deck?mix(.93,.24,wet):.48;
     ALBEDO=mix(tint.rgb,stain*.82,stripe?smoothstep(.11,.17,g):.39)*(.84-.31*wet)*(.57+3.2*patina);
@@ -48,11 +50,10 @@ void fragment(){
     vec2 q=wp.xz;
     float cyan=0.;
     for(int j=0;j<2;j++){
-       float u=q.y+(j==0?.746:2.235)-q.x*.24+.34;
-       cyan+=exp(-u*u*4.-pow(abs(q.x-.72)*1.36,2.));
+       float u=q.y+(j==0?porthole_reflect_z0:porthole_reflect_z1)-q.x*.24+.34;
+       cyan+=exp(-u*u*4.-pow(abs(q.x-porthole_reflect_x)*1.36,2.));
     }
     float ripples=sin(q.y*13.+q.x*12.+sin(q.y*18.-TIME*.5)+TIME*.5);
     EMISSION=vec3(.006,.125,.148)*cyan*(.33+.77*wet)*(.83+.17*ripples);
  }
 }
-
