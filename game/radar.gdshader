@@ -1,0 +1,19 @@
+shader_type spatial;
+render_mode specular_disabled;
+varying vec3 pos;
+void vertex(){pos=VERTEX;}
+float line(float r){return 1.-smoothstep(.002,.012,abs(r));}
+void fragment(){
+ vec2 p=vec2(-pos.z+.75,pos.y-1.61)/.363;
+ float rad=length(p);
+ float a=atan(p.y,p.x);
+ float d=mod(a+TIME*1.22,TAU);
+ float rings=line(fract(rad*5.)*.2)+line(p.x)+line(p.y);
+ float ticks=step(.88,rad)*line(sin(a*48.)*.125);
+ float sweep=exp(-d*3.)*.56+exp(-d*110.)*2.2;
+ float dots=exp(-length(p-vec2(.37,.33))*66.)+exp(-length(p+vec2(.24,.602))*52.)+exp(-length(p+vec2(.17,-.28))*100.);
+ float f=(.095+.33*rings+.62*ticks+sweep+dots*4.)*(.91+.09*sin(p.y*270.));
+ ALBEDO=vec3(.005,.036,.026); EMISSION=vec3(.053,1.,.57)*f*1.5;
+ ROUGHNESS=.64; SPECULAR=0.0;
+}
+

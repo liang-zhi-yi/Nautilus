@@ -1,0 +1,29 @@
+# Local previews and earlier builds
+/previous/
+/shots/
+/体验说明.txt
+*.exe
+*.pck
+*.mp4
+*.avi
+*.log
+*.dat
+*.latents
+*.blend[0-9]*
+*.blend@
+*.tmp
+# Only the Blender generators and license are source files here.
+/work/*
+!/work/build.py
+!/work/finish.py
+!/work/GODOT-LICENSE.txt
+.godot/
+.import/
+export_credentials.cfg
+.env
+.env.*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+__pycache__/
