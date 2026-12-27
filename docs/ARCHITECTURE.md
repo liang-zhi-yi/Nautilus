@@ -138,6 +138,8 @@ Ballast (Node3D, game/scripts/main.gd)
 
 交互射线从 `player.cam.global_position` 沿相机 -Z 方向发射，最大距离 `REACH = 2.8m`，`PhysicsRayQueryParameters3D` 设置 `collision_mask=2`、`collide_with_areas=true`、`collide_with_bodies=false`；每个 `Area3D`（[interactable.gd](../game/scripts/interactable.gd)）为 `collision_layer=2`、`collision_mask=0`，不进入玩家第 1 层移动碰撞，也不会被 `cabin_collisions.gd` 的墙体碰撞盒挡住射线。热区均使用题目给定坐标，无需向舱内偏移；半径按可接近距离收敛（阀 `.28`、舱门 `.34`、面板 `.36–.38`），避免玩家极近贴墙时相机落入球体内部导致 `hit_from_inside=false` 漏检。
 
+静态可达性预检（测试 Agent）：9/9 交互点坐标均嵌在第 1 层 `StaticBody3D` 碰撞盒内（`sys_panel` 0.382m、`sonar_console` 0.333m、`ballast_log` 0.261m、`intercom` 0.259m、`hatch_b03/b02` 0.053m、三阀门 0.007m），因此**射线 `collision_mask` 必须严格等于 `2`（仅 layer 2）且 `collide_with_bodies=false`，绝不能包含 layer 1**；`verify()` 已对 `collision_mask==2`、`collide_with_areas==true`、`collide_with_bodies==false` 做静默断言。`valve_v05` 近墙站位注意：`(1.51, 0.02, -3.35)` 与灭火器碰撞盒（`(1.454, 0.61, -3.8)`，z 范围到 `-3.605`）在胶囊边界相接，建议使用有 0.05m 余量的 `(1.45, 0.02, -3.30)`（`verify()` 站位）或 `(1.50, 0.02, -3.30)`，不要用 `(1.51, 0.02, -3.53)`；GUI 探针在 `(1.45, -3.30)` 与 `(1.51, -3.35)` 均测得准星正常命中 `V-05 PURGE`（眼距约 0.39–0.46m）。`sys_panel` GUI 探针在 `(-0.85, 0.02, -3.45)` 站位确认 `SYS` 配电箱（绿/橙指示灯箱体）清晰位于视野中央、准星提示 `[E] SYS · 确认配电箱就绪` 自然出现，无穿墙/背面触发感。
+
 | ID | 名称 | 坐标（Godot 世界） | 热区半径 | 验证站位（玩家中心） |
 |---|---|---|---|---|
 | `ballast_log` | `BALLAST LOG` | `(-1.408, 1.378, -2.552)` | 0.38 | `(-0.85, 0.02, -2.552)` |

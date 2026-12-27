@@ -230,6 +230,9 @@ func verify()->void:
             failures+=1
     if interactions._audio_enabled or interactions._audio_player!=null:
         failures+=1
+    var ray_query=interactions._query
+    if ray_query==null or ray_query.collision_mask!=2 or not ray_query.collide_with_areas or ray_query.collide_with_bodies:
+        failures+=1
     main.mission.reset()
     main.close_briefing()
     press_key(KEY_R)
