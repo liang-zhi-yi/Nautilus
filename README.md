@@ -13,8 +13,22 @@
 - `WASD` 行走，鼠标环视，右键近看，`Shift` 快走。
 - `C` 播放或退出运镜；运镜期间 `Space`、`Esc` 也可退出，`M` 切静音、`F11` 切全屏不会打断运镜。
 - `L` 切换照明，`F` 开关手电，`M` 静音，`P` 循环切换三档画质（`极致（默认）` → `高` → `性能（低分辨率）`，默认为原视觉基线），`F11` 全屏，`Tab` 释放鼠标。
-- `Esc` 为两段式“返回或退出”：运镜中先退出运镜；鼠标已捕获时释放鼠标并在 HUD 提示“按 Esc 再次退出 / 点击继续漫游”；鼠标未捕获时再次按 `Esc` 干净退出游戏。点击鼠标可重新捕获视角。
+- `E` 与准星指向的交互点互动（压载日志、阀门、配电箱、舱门等）；`R` 在完成排压演练后重置全部状态与压差。
+- `Esc` 为两段式“返回或退出”：简报卡打开时优先关闭卡片；运镜中退出运镜；鼠标已捕获时释放鼠标并在 HUD 提示“按 Esc 再次退出 / 点击继续漫游”；鼠标未捕获时再次按 `Esc` 干净退出游戏。点击鼠标可重新捕获视角。
 - 正常游玩时显示轻量 HUD：左下角操作提示、中心准星小点、状态切换时的短时 toast；所有命令行预览模式（`check`/`shots`/`bench`/`highbench`/`lowbench`/`reel`）下 HUD 完全隐藏。各动作的按键绑定定义在 [game/project.godot](game/project.godot) 的 `[input]` 段，详表见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
+### B-03 压载紧急排压演练
+
+初始压差为 `5.22 MPa`，超过 `B-03` 舱门最大允许压差 `4.20 MPa`。准星指向交互点时准星高亮并在下方显示 `[E] ...` 提示，右上角 HUD 显示当前压差（超标橙色 / ≤4.20 青绿）与当前目标：
+
+1. 阅读左舷 `BALLAST LOG`（`01:47 0522 !!`），确认超压异常并打开简报卡。
+2. 关闭隔离右舷近入口的 `V-03 OXYGEN` 阀。
+3. 开启右舷中部的 `V-04 BALLAST` 阀泄压：压差 `5.22 → 4.62 MPa`。
+4. 执行右舷近舱门的 `V-05 PURGE` 吹除：压差 `4.62 → 3.68 MPa`，进入安全区。
+5. 确认前舱壁 `SYS` 配电箱就绪复位。
+6. 解锁 `B-03` 气密舱门，进入完成态；按 `R` 可重置全部状态与压差重新体验。
+
+可选互动：`INTERCOM`（值班简报）、`SONAR`（舱外读数）、`B-02` 后舱门（气密隔离检视），不推进或破坏主线。未按规程操作会给出规程提示且不损坏状态；已完成的日志/阀门重复交互会说明当前状态。简报卡为非阻断侧边卡片，按 `E` 或 `Esc` 关闭（`Esc` 优先关卡片，不会同时释放鼠标或退出）。
 
 ## 开发者命令行工具
 
@@ -48,7 +62,7 @@ godot --headless --path game --import
 ## 项目结构
 
 - 入口场景为 [game/main.tscn](game/main.tscn)，入口脚本为 [game/scripts/main.gd](game/scripts/main.gd)。
-- 运行时代码位于 [game/scripts/](game/scripts/)：`main.gd`、`quality.gd`（三档画质预设集中配置）、`cabin_materials.gd`、`cabin_lighting.gd`、`cabin_collisions.gd`、`player_controller.gd`、`camera_reel.gd`、`audio_controller.gd`、`debug_tools.gd`、`hud.gd`。
+- 运行时代码位于 [game/scripts/](game/scripts/)：`main.gd`、`quality.gd`（三档画质预设集中配置）、`mission_state.gd`（B-03 排压纯状态机）、`interactable.gd`（Area3D 交互热区）、`interaction_controller.gd`（交互射线、9 个交互点与程序化音效）、`cabin_materials.gd`、`cabin_lighting.gd`、`cabin_collisions.gd`、`player_controller.gd`、`camera_reel.gd`、`audio_controller.gd`、`debug_tools.gd`、`hud.gd`。
 - 模块职责、节点树、启动顺序、`InputMap` 与状态机、Shader uniform 镜像规则见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 - 分支状态、后续路线图、多人协作与文件锁定约定见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 

@@ -1,20 +1,23 @@
 extends Node
 
 const Quality=preload("res://scripts/quality.gd")
+const MissionState=preload("res://scripts/mission_state.gd")
 
 var main
 var lighting
 var player
 var audio
 var reel
+var interactions
 var cam:Camera3D
 
-func setup(main_node,lighting_node,player_node,audio_node,reel_node)->void:
+func setup(main_node,lighting_node,player_node,audio_node,reel_node,interactions_node)->void:
     main=main_node
     lighting=lighting_node
     player=player_node
     audio=audio_node
     reel=reel_node
+    interactions=interactions_node
     cam=player.cam
 
 func shots()->void:
@@ -89,7 +92,7 @@ func verify()->void:
         main.preview=true
     if not lighting.power or reel.touring or player.low or audio.stream_paused or not cam.transform.is_equal_approx(was):
         failures+=1
-    for action in ["move_forward","move_back","move_left","move_right","sprint","zoom","toggle_flashlight","toggle_lights","toggle_mute","toggle_perf","toggle_tour","toggle_fullscreen","release_mouse","back_or_quit","exit_tour"]:
+    for action in ["move_forward","move_back","move_left","move_right","sprint","zoom","toggle_flashlight","toggle_lights","toggle_mute","toggle_perf","toggle_tour","toggle_fullscreen","release_mouse","back_or_quit","exit_tour","interact","reset_mission"]:
         if not InputMap.has_action(action) or InputMap.action_get_events(action).is_empty():
             failures+=1
     var probe=InputEventKey.new()
@@ -108,6 +111,10 @@ func verify()->void:
     probe.physical_keycode=0
     probe.keycode=KEY_SHIFT
     if not probe.is_action("sprint"):failures+=1
+    probe.keycode=KEY_E
+    if not probe.is_action("interact"):failures+=1
+    probe.keycode=KEY_R
+    if not probe.is_action("reset_mission"):failures+=1
     var zoom_probe=InputEventMouseButton.new()
     zoom_probe.button_index=MOUSE_BUTTON_RIGHT
     if not zoom_probe.is_action("zoom"):failures+=1
@@ -166,6 +173,130 @@ func verify()->void:
     if main.quality!=Quality.QUALITY_ULTRA or not lighting.env.ssr_enabled or not lighting.env.volumetric_fog_enabled or not get_viewport().use_taa or player.low or not shadow_state_matches(true):
         failures+=1
     if lighting.shadow_lights.size()!=baseline_shadow_lights:
+        failures+=1
+    var expected_spots={
+        "ballast_log":Vector3(-1.408,1.378,-2.552),
+        "intercom":Vector3(-1.406,1.398,-1.951),
+        "sonar_console":Vector3(-1.48,1.56,.75),
+        "sys_panel":Vector3(-1.51,1.32,-4.168),
+        "valve_v03":Vector3(1.777,1.403,3.58),
+        "valve_v04":Vector3(1.777,1.403,.75),
+        "valve_v05":Vector3(1.777,1.403,-3.57),
+        "hatch_b03":Vector3(0.,1.32,-3.839),
+        "hatch_b02":Vector3(0.,1.32,3.839),
+    }
+    var stand_points={
+        "ballast_log":Vector3(-.85,.02,-2.552),
+        "intercom":Vector3(-.85,.02,-1.951),
+        "sonar_console":Vector3(-.85,.02,.75),
+        "sys_panel":Vector3(-.85,.02,-3.45),
+        "valve_v03":Vector3(1.45,.02,3.45),
+        "valve_v04":Vector3(1.45,.02,.75),
+        "valve_v05":Vector3(1.45,.02,-3.30),
+        "hatch_b03":Vector3(0.,.02,-3.45),
+        "hatch_b02":Vector3(0.,.02,3.45),
+    }
+    if interactions.interactables.size()!=9:
+        failures+=1
+    var space=player.pilot.get_world_3d().direct_space_state
+    for spot_id in expected_spots:
+        if not interactions.interactables.has(spot_id):
+            failures+=1
+            continue
+        var area=interactions.interactables[spot_id]
+        if area.collision_layer!=2 or area.collision_mask!=0 or (area.collision_layer&1)!=0:
+            failures+=1
+        if not area.position.is_equal_approx(expected_spots[spot_id]):
+            failures+=1
+        var stand=stand_points[spot_id]
+        var target=expected_spots[spot_id]
+        var center=stand+Vector3(0.,.89,0.)
+        if center.distance_to(target)>2.8:
+            failures+=1
+        var capsule=CapsuleShape3D.new()
+        capsule.height=1.76
+        capsule.radius=.255
+        var shape_query=PhysicsShapeQueryParameters3D.new()
+        shape_query.shape=capsule
+        shape_query.transform=Transform3D(Basis(),center)
+        shape_query.collision_mask=1
+        shape_query.exclude=[player.pilot.get_rid()]
+        if not space.intersect_shape(shape_query,1).is_empty():
+            failures+=1
+        player.pilot.position=stand
+        player.pilot.rotation.y=0.
+        player.cam.look_at(target)
+        if interactions.find_target_from_camera(player.cam)!=spot_id:
+            failures+=1
+    if interactions._audio_enabled or interactions._audio_player!=null:
+        failures+=1
+    main.mission.reset()
+    main.close_briefing()
+    press_key(KEY_R)
+    if main.mission.stage!=MissionState.Stage.INSPECT_LOG or not is_equal_approx(main.mission.pressure,5.22):
+        failures+=1
+    for bad_id in ["valve_v03","valve_v04","valve_v05","sys_panel","hatch_b03"]:
+        var bad_result=main.mission.interact(bad_id)
+        if bad_result.ok or main.mission.stage!=MissionState.Stage.INSPECT_LOG or not is_equal_approx(main.mission.pressure,5.22):
+            failures+=1
+    for optional_id in ["intercom","sonar_console","hatch_b02"]:
+        var optional_result=main.mission.interact(optional_id)
+        if not optional_result.ok or str(optional_result.get("briefing_body","")).is_empty():
+            failures+=1
+        if main.mission.stage!=MissionState.Stage.INSPECT_LOG or not is_equal_approx(main.mission.pressure,5.22):
+            failures+=1
+    var log_result=main.mission.interact("ballast_log")
+    if not log_result.ok or not main.mission.log_read or main.mission.stage!=MissionState.Stage.ISOLATE_OXYGEN:
+        failures+=1
+    if not str(log_result.get("briefing_body","")).contains("01:47") or not str(log_result.get("briefing_body","")).contains("0522"):
+        failures+=1
+    var v03_result=main.mission.interact("valve_v03")
+    if not v03_result.ok or not main.mission.oxygen_isolated or main.mission.stage!=MissionState.Stage.VENT_BALLAST:
+        failures+=1
+    var v04_result=main.mission.interact("valve_v04")
+    if not v04_result.ok or not main.mission.ballast_vented or main.mission.stage!=MissionState.Stage.PURGE_TANKS or not is_equal_approx(main.mission.pressure,4.62):
+        failures+=1
+    var v05_result=main.mission.interact("valve_v05")
+    if not v05_result.ok or not main.mission.tanks_purged or main.mission.stage!=MissionState.Stage.RESET_SYS or not is_equal_approx(main.mission.pressure,3.68):
+        failures+=1
+    if not main.mission.is_safe():
+        failures+=1
+    var locked_hatch=main.mission.interact("hatch_b03")
+    if locked_hatch.ok or main.mission.hatch_unlocked or main.mission.stage!=MissionState.Stage.RESET_SYS:
+        failures+=1
+    var sys_result=main.mission.interact("sys_panel")
+    if not sys_result.ok or not main.mission.sys_reset or main.mission.stage!=MissionState.Stage.UNLOCK_HATCH:
+        failures+=1
+    var unlocked_hatch=main.mission.interact("hatch_b03")
+    if not unlocked_hatch.ok or not main.mission.hatch_unlocked or main.mission.stage!=MissionState.Stage.COMPLETE or not main.mission.is_complete():
+        failures+=1
+    if not is_equal_approx(main.mission.pressure,3.68) or not main.mission.is_safe():
+        failures+=1
+    if not main.mission.interact("valve_v03").ok or main.mission.stage!=MissionState.Stage.COMPLETE:
+        failures+=1
+    press_key(KEY_R)
+    if main.mission.stage!=MissionState.Stage.INSPECT_LOG or not is_equal_approx(main.mission.pressure,5.22):
+        failures+=1
+    if main.mission.log_read or main.mission.oxygen_isolated or main.mission.ballast_vented or main.mission.tanks_purged or main.mission.sys_reset or main.mission.hatch_unlocked:
+        failures+=1
+    main.open_briefing("TEST BRIEFING","模拟简报内容")
+    if not main.briefing_open:
+        failures+=1
+    var mouse_before=Input.mouse_mode
+    press_key(KEY_ESCAPE)
+    if main.briefing_open or main._quitting or Input.mouse_mode!=mouse_before:
+        failures+=1
+    main.open_briefing("TEST BRIEFING","模拟简报内容")
+    press_key(KEY_E)
+    if main.briefing_open or main._quitting:
+        failures+=1
+    press_key(KEY_C)
+    press_key(KEY_E)
+    press_key(KEY_R)
+    press_key(KEY_C)
+    if reel.touring or main.mission.stage!=MissionState.Stage.INSPECT_LOG or not is_equal_approx(main.mission.pressure,5.22) or main.briefing_open:
+        failures+=1
+    if main.hud.enabled or main.hud.visible:
         failures+=1
     Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
     if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:

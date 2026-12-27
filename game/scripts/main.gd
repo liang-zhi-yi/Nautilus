@@ -1,6 +1,7 @@
 extends Node3D
 
 const Quality=preload("res://scripts/quality.gd")
+const MissionState=preload("res://scripts/mission_state.gd")
 
 @onready var materials=$Materials
 @onready var lighting=$Lighting
@@ -10,11 +11,16 @@ const Quality=preload("res://scripts/quality.gd")
 @onready var audio=$Audio
 @onready var debug_tools=$Debug
 @onready var hud=$HUD
+@onready var interactions=$Interactions
 
 var preview:=OS.get_cmdline_user_args().has("shots")
 var record:=OS.get_cmdline_user_args().has("reel")
 var cli_mode:=OS.get_cmdline_user_args().has("shots") or OS.get_cmdline_user_args().has("check") or OS.get_cmdline_user_args().has("bench") or OS.get_cmdline_user_args().has("highbench") or OS.get_cmdline_user_args().has("lowbench") or OS.get_cmdline_user_args().has("reel")
 var quality:=Quality.QUALITY_ULTRA
+var mission
+var briefing_open:=false
+var briefing_title:=""
+var briefing_body:=""
 var _quitting:=false
 
 func _ready():
@@ -27,8 +33,11 @@ func _ready():
     apply_quality(Quality.QUALITY_ULTRA)
     reel.setup(self,player.cam,lighting.lens,lighting,player,record)
     audio.setup()
-    debug_tools.setup(self,lighting,player,audio,reel)
+    debug_tools.setup(self,lighting,player,audio,reel,interactions)
+    mission=MissionState.new()
+    interactions.setup(self,self,player,mission,not cli_mode)
     hud.setup(self,not cli_mode)
+    _refresh_mission_hud()
     if record:
         preview=true
         reel.start()
@@ -46,6 +55,7 @@ func _ready():
     else:
         Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
         hud.sync_state()
+        _refresh_mission_hud()
 
 func _process(dt:float):
     lighting.sweep_step(dt)
@@ -73,9 +83,19 @@ func handle_input(e):
                 reel.end()
                 hud.show_toast("退出运镜")
             return
+        if briefing_open and (e.is_action_pressed("interact") or e.is_action_pressed("back_or_quit")):
+            close_briefing()
+            return
         if e.is_action_pressed("toggle_tour"):
+            close_briefing()
             reel.start()
             hud.show_toast("开始运镜")
+            return
+        if e.is_action_pressed("interact"):
+            interact_focused()
+            return
+        if e.is_action_pressed("reset_mission"):
+            reset_mission()
             return
         if e.is_action_pressed("toggle_perf"):
             cycle_quality()
@@ -109,6 +129,51 @@ func cycle_quality()->void:
     apply_quality(Quality.ORDER[(index+1)%Quality.ORDER.size()])
     hud.show_toast(Quality.LABEL[quality])
 
+func can_interact()->bool:
+    return not preview and not reel.touring and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and not briefing_open
+
+func interact_focused()->void:
+    if not can_interact():return
+    var result=interactions.interact_focused()
+    if result.is_empty():return
+    interactions.play_sfx(str(result.get("sfx","")))
+    var message=str(result.get("message",""))
+    if not message.is_empty():hud.show_toast(message)
+    var body=str(result.get("briefing_body",""))
+    if not body.is_empty():open_briefing(str(result.get("briefing_title","")),body)
+    interactions.refresh_prompt()
+    _refresh_mission_hud()
+
+func reset_mission()->void:
+    if preview or reel.touring:return
+    if not mission.is_complete():
+        interactions.play_sfx("deny")
+        hud.show_toast("完成紧急排压并解锁 B-03 后可按 R 重置演练")
+        return
+    mission.reset()
+    close_briefing()
+    interactions.refresh_prompt()
+    interactions.play_sfx("click")
+    _refresh_mission_hud()
+    hud.show_toast("演练已重置 · 压差 5.22 MPa")
+
+func open_briefing(title:String,body:String)->void:
+    briefing_open=true
+    briefing_title=title
+    briefing_body=body
+    interactions.clear_focus()
+    hud.show_briefing(title,body)
+
+func close_briefing()->void:
+    if not briefing_open:return
+    briefing_open=false
+    briefing_title=""
+    briefing_body=""
+    hud.hide_briefing()
+
+func _refresh_mission_hud()->void:
+    if hud and mission:hud.update_mission(mission)
+
 func toggle_fullscreen():
     var win=get_window()
     if win:
@@ -129,5 +194,6 @@ func _notification(what):
 func quit_game(code:=0)->void:
     if _quitting:return
     _quitting=true
+    if interactions:interactions.shutdown()
     await audio.shutdown()
     get_tree().quit(code)

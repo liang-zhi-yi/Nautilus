@@ -14,9 +14,10 @@
 | `feature/shaders-polish` | `41fce51` | 清理死变量（`damp`/`fresnel`/`p`）、舷窗/雷达/甲板坐标 uniform 参数化、移除 `Radar` 上无效的 `grime` 绑定；`--fixed-fps 60` 截图 A/B 逐像素验证零视觉变化。 |
 | `feature/docs-roadmap` | `1abb2ac` | 更新 [README.md](../README.md)，新增本文档与 [ARCHITECTURE.md](ARCHITECTURE.md)。 |
 | `feature/perf-tuning` | `930d6f2` | 三档画质预设（默认 `ULTRA` 保持原视觉基线；`HIGH` 关 SSR + 全灯阴影；`LOW` 再关体积雾/TAA、目标宽度 960、关 DOF）、`P` 循环切换与 toast、`highbench` CLI、`verify()` 阴影恢复/切档断言；已完成本地提交，待测试 Agent 验收。 |
-| `feature/export-crossplatform` | 本分支（基于 `930d6f2`） | 新增 macOS / Linux 导出预设（官方模板、关闭 macOS 签名/公证）、`work/build.py` 跨平台字体回退（环境变量/候选路径/Blender 内置回退）、`NAUT_SHOTS` 普通文件清晰报错；待测试 Agent 验收。 |
+| `feature/export-crossplatform` | `152d14f` | 新增 macOS / Linux 导出预设（官方模板、关闭 macOS 签名/公证）、`work/build.py` 跨平台字体回退（环境变量/候选路径/Blender 内置回退）、`NAUT_SHOTS` 普通文件清晰报错（`b567499`）；补充 Godot 4.7.2 ReflectionAtlas `7 Texture RIDs` 根因文档（`152d14f`）；待测试 Agent 验收。 |
+| `feature/gameplay-b03` | 本分支（基于 `152d14f`） | B-03 压载紧急排压玩法：`mission_state.gd` 纯状态机、9 个层 2 `Area3D` 交互热区 + 2.8m 相机射线、HUD 交互提示/压差与目标条/非阻断简报卡/完成态、程序化 WAV 交互音效与 2-mix 排空、`interact`(E)/`reset_mission`(R) 两个新动作（共 17 个）、`verify()` 完整主线/可选互动/可达性/`Esc` 简报优先断言；待测试 Agent 验收。 |
 
-提交链：`4792364 → 331130e → c6414f2 → 41fce51 → 1abb2ac → 930d6f2 → feature/export-crossplatform`。`ABLATION.md` 已完成；在测试 Agent 完成 `refactor-scenes` A/B 回归与各功能分支验收后，由协调者决定合入 `dev` 的顺序；每个功能分支从已验收的最新提交拉出，避免跨分支重复实现。
+提交链：`4792364 → 331130e → c6414f2 → 41fce51 → 1abb2ac → 930d6f2 → b567499 → 152d14f → feature/gameplay-b03`。`ABLATION.md` 已完成；在测试 Agent 完成 `refactor-scenes` A/B 回归与各功能分支验收后，由协调者决定合入 `dev` 的顺序；每个功能分支从已验收的最新提交拉出，避免跨分支重复实现。
 
 ## 后续阶段与模块归属
 
@@ -38,11 +39,13 @@
 - **涉及文件**：`game/export_presets.cfg`、`work/build.py`、`game/scripts/debug_tools.gd`、`README.md`、`docs/ARCHITECTURE.md`、`docs/ROADMAP.md`。未修改任何其他脚本、shader、`work/finish.py` 或二进制资产；测试临时目录均在系统临时目录并在验收后清理。
 - **后续验收**：安装 Godot 4.7 官方导出模板后实际导出 macOS/Linux 包并启动验证；在 Blender 5.2 LTS 上用新字体回退跑一次生成器并与现有 `Pressure.blend`/`game/cabin.glb` 对比（需先获取资产锁）。
 
-### 3. 核心玩法阶段
+### 3. `feature/gameplay-b03`（已实现，待测试 Agent 验收）
 
-- **目标**：交互系统（舱门、阀门、控制台、日志等可交互对象与提示）、任务循环、音频分层（环境音/交互音效/语音）。
-- **预计涉及**：新增 gameplay 脚本目录（例如 `game/scripts/gameplay/`）以及 `game/scripts/main.gd`、`player_controller.gd`、`hud.gd`、`audio_controller.gd`、`game/project.godot`（新增 `InputMap` 动作）、`game/main.tscn`。
-- **约定**：动手前先补接口/状态机文档或 ADR；`InputMap` 只增不改既有动作语义；保持所有 CLI/preview 模式下 HUD 隐藏与输入禁用；不改变现有 `check` 输出格式。
+- **实现**：按 `work/finish.py` 的 BALLAST LOG 叙事完成 B-03 压载紧急排压闭环：初始压差 `5.22 MPa`（上限 `4.20`）→ 读日志（`01:47 0522 !!`）→ 隔离 `V-03 OXYGEN` → 开 `V-04 BALLAST`（`4.62`）→ `V-05 PURGE`（`3.68` 安全）→ `SYS` 就绪 → 解锁 `B-03` 进入 `COMPLETE`；`R` 重置。可选 `INTERCOM`/`SONAR`/`B-02` 互动提供简报且不推进主线；乱序/误操作给规程提示且不损坏状态；重复操作返回当前状态说明。
+- **模块**：新增 `game/scripts/mission_state.gd`（纯状态机，无 3D/UI 依赖）、`interactable.gd`（`Area3D`，`collision_layer=2`、`collision_mask=0`，不干扰第 1 层玩家移动）、`interaction_controller.gd`（9 个交互点集中注册、相机 2.8m 射线 `collision_mask=2`、仅命中/提示变化时通知 HUD、5 段内存生成 `AudioStreamWAV` 反馈音效）。`main.gd` 接入状态机/简报优先级/退出清理，`hud.gd` 新增准星高亮、交互提示、压差/目标状态条与非阻断简报卡，`project.godot` 增加 `interact`(E) 与 `reset_mission`(R)（既有 15 个动作不变，共 17 个），`main.tscn` 增加 `Interactions` 节点，`debug_tools.gd::verify()` 增加静默断言（17 动作、9 热区/层 2/可达性、完整主线与乱序拒绝、可选互动、`Esc` 优先关闭简报卡、运镜忽略 E/R、HUD 与交互音频在 CLI 禁用）。
+- **硬约束保持**：未改 `*.gdshader`、`cabin_materials.gd`、`cabin_collisions.gd`、`cabin_lighting.gd`、`player_controller.gd`、`audio_controller.gd`、`camera_reel.gd`、`quality.gd`、`project.godot` 既有 15 动作、`main.tscn` 既有节点、`export_presets.cfg`、`work/*` 或任何二进制资产；默认 `ULTRA` 画面与 `tris`/压测基线保持。
+- **实测**：`check`/`--verbose` 0 失败 0 泄漏；8 并发 `check` 两轮 16/16 通过；`shots` 7 图与默认 ULTRA 基线 fixed-fps A/B 噪声级一致（max 像素差 1）、无 HUD；`bench` `tris == 408062.0`；正常模式播完交互音效立即退出 3/3 0 泄漏；GUI 探针截图确认提示条、压差条、简报卡、安全色与完成态布局正常。
+- **后续玩法扩展**：更多可交互设备与多任务状态机（可复用 `mission_state.gd` 模式）、音频分层环境音/交互音效/语音、HUD 任务面板与本地化字体；涉及 `mission_state.gd`/`interaction_controller.gd`/`hud.gd`/`main.gd` 的分支需避免并行修改同一状态机文件。
 
 ### 4. 后续改进候选（未排期）
 
@@ -77,7 +80,7 @@
 - **改几何后的联动**：同步导出 `game/cabin.glb`；若舷窗或雷达位置变化，同步更新 `game/scripts/cabin_materials.gd` 顶部常量与对应 shader 的 uniform 默认值（镜像规则见 [ARCHITECTURE.md](ARCHITECTURE.md)）。
 - **生成器**：[work/build.py](../work/build.py) 与 [work/finish.py](../work/finish.py) 会覆盖 `Pressure.blend` 与 `game/cabin.glb`，运行前先提交手工修改并确认已拿到资产锁。`build.py` 已具备跨平台字体回退（环境变量/候选路径/Blender 默认字体），但实际重跑仍需 Blender 5.2 LTS，并建议先对比生成结果再覆盖二进制资产。
 - **Git LFS 评估**：当前**未启用** Git LFS（[.gitattributes](../.gitattributes) 仅声明 `binary`，本机也未安装 `git lfs`）。现有二进制约：`Pressure.blend` 6.9 MB、`game/cabin.glb` 19 MB、6 张贴图约 15 MB。若后续模型/贴图进入高频迭代，再统一评估迁移 LFS（新增 filter 规则、迁移历史或在新克隆启用）；迁移前需通知所有协作者安装 LFS 并重新克隆。在此之前以独占锁 + 小步提交控制冲突。
-- **高冲突代码文件**：`game/scripts/main.gd`、`quality.gd`、`cabin_materials.gd`、`cabin_lighting.gd`、`player_controller.gd`、`hud.gd`、`audio_controller.gd`、`debug_tools.gd`、`game/project.godot`、`game/main.tscn`。同一时间尽量只由一条分支修改；确需多分支改动时先合并前序分支、rebase 后再提交，并在汇报中列明涉及文件。
+- **高冲突代码文件**：`game/scripts/main.gd`、`quality.gd`、`mission_state.gd`、`interactable.gd`、`interaction_controller.gd`、`cabin_materials.gd`、`cabin_lighting.gd`、`player_controller.gd`、`hud.gd`、`audio_controller.gd`、`debug_tools.gd`、`game/project.godot`、`game/main.tscn`。同一时间尽量只由一条分支修改；确需多分支改动时先合并前序分支、rebase 后再提交，并在汇报中列明涉及文件。
 - **协作 Issue 跟进**：[Issue #1 协作权限申请：@Komorebi-GZM](https://github.com/liang-zhi-yi/Nautilus/issues/1) 当前为 **OPEN**（未指派）。维护者授权前保持本地提交；授权后在 Issue 回复确认，并按 [README.md](../README.md) 的 push + 向 `dev` 发起合并请求流程推进。权限或仓库其他问题统一用 Issue 跟踪，避免只在聊天中口头约定。
 
 ## 验收与发布节奏
