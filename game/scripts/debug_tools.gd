@@ -65,6 +65,13 @@ func shots()->void:
 func verify()->void:
     await get_tree().physics_frame
     var failures=0
+    var bus_idx=AudioServer.get_bus_index("Nautilus")
+    if bus_idx<0 or audio.bus!="Nautilus" or AudioServer.get_bus_send(bus_idx)!="Master":
+        failures+=1
+    if bus_idx>=0 and AudioServer.is_bus_mute(bus_idx):
+        failures+=1
+    if audio.layers_enabled or audio.stress_player!=null or audio.vent_player!=null or audio.purge_player!=null or audio.ping_player!=null or not audio._streams.is_empty():
+        failures+=1
     for d in [Vector3.FORWARD,Vector3.BACK,Vector3.RIGHT,Vector3.LEFT]:
         player.pilot.position=Vector3(.0,.025,0.)
         var hit=player.pilot.move_and_collide(d*6.)
@@ -137,9 +144,9 @@ func verify()->void:
     press_key(KEY_F)
     if lighting.power!=power_before or player.lamp.visible!=lamp_before or not reel.touring:failures+=1
     press_key(KEY_M)
-    if not audio.stream_paused or not reel.touring:failures+=1
+    if not audio.stream_paused or not audio.muted or not reel.touring or bus_idx<0 or not AudioServer.is_bus_mute(bus_idx):failures+=1
     press_key(KEY_M)
-    if audio.stream_paused or not reel.touring:failures+=1
+    if audio.stream_paused or audio.muted or not reel.touring or (bus_idx>=0 and AudioServer.is_bus_mute(bus_idx)):failures+=1
     press_key(KEY_C)
     if reel.touring:failures+=1
     press_key(KEY_C)
@@ -325,6 +332,50 @@ func verify()->void:
         failures+=1
     if main.hud.enabled or main.hud.visible:
         failures+=1
+    if interactions._audio_player!=null and interactions._audio_player.bus!="Nautilus":
+        failures+=1
+    if main.materials==null or main.materials.radar_material==null:
+        failures+=1
+    else:
+        var radar_mat=main.materials.radar_material
+        var radar_phase_param=radar_mat.get_shader_parameter("radar_phase")
+        var sonar_ping_param=radar_mat.get_shader_parameter("sonar_ping")
+        if radar_phase_param==null or not is_equal_approx(float(radar_phase_param),-1.0):
+            failures+=1
+        if sonar_ping_param==null or not is_equal_approx(float(sonar_ping_param),0.0):
+            failures+=1
+        var radar_uniforms=[]
+        for u in radar_mat.shader.get_shader_uniform_list():
+            radar_uniforms.append(u.name)
+        if not ("radar_phase" in radar_uniforms) or not ("sonar_ping" in radar_uniforms):
+            failures+=1
+    if main.diegetic==null or main.diegetic.active:
+        failures+=1
+    else:
+        if not is_equal_approx(main.diegetic.pressure_norm_for(5.22),1.0):
+            failures+=1
+        var norm_462=main.diegetic.pressure_norm_for(4.62)
+        if norm_462<.60 or norm_462>.62:
+            failures+=1
+        if not is_equal_approx(main.diegetic.pressure_norm_for(3.68),0.0):
+            failures+=1
+        if not is_equal_approx(main.diegetic.radar_period(),TAU/1.22):
+            failures+=1
+        var pings_before=main.diegetic.ping_count
+        main.diegetic.radar_phase=TAU-.01
+        var wrapped=main.diegetic.advance_phase(.02)
+        if not wrapped or main.diegetic.ping_count!=pings_before+1 or main.diegetic.sonar_ping<.95:
+            failures+=1
+        main.diegetic.reset()
+        if absf(main.diegetic.radar_phase)>.0001 or absf(main.diegetic.sonar_ping)>.0001:
+            failures+=1
+        if main.materials and main.materials.radar_material:
+            var reset_phase=main.materials.radar_material.get_shader_parameter("radar_phase")
+            var reset_ping=main.materials.radar_material.get_shader_parameter("sonar_ping")
+            if reset_phase==null or not is_equal_approx(float(reset_phase),-1.0):
+                failures+=1
+            if reset_ping==null or not is_equal_approx(float(reset_ping),0.0):
+                failures+=1
     Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
     if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
         press_key(KEY_ESCAPE)

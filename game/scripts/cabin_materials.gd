@@ -28,6 +28,7 @@ const RADAR_RADIUS:=.363
 const METAL_REFLECT_Z0:=.746
 const METAL_REFLECT_Z1:=2.235
 const METAL_REFLECT_X:=.72
+var radar_material:ShaderMaterial
 
 func apply(host:Node3D)->StandardMaterial3D:
     var cold:StandardMaterial3D
@@ -64,6 +65,7 @@ func apply(host:Node3D)->StandardMaterial3D:
                 sm.shader=RADAR_SHADER
                 sm.set_shader_parameter("radar_center",RADAR_CENTER)
                 sm.set_shader_parameter("radar_radius",RADAR_RADIUS)
+                radar_material=sm
                 obj.set_surface_override_material(i,sm)
             elif tag=="Ocean":
                 var sm=ShaderMaterial.new()

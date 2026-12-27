@@ -122,6 +122,7 @@ func shutdown()->void:
 func _setup_audio()->void:
     _audio_player=AudioStreamPlayer.new()
     _audio_player.volume_db=-8.0
+    _audio_player.bus="Nautilus" if AudioServer.get_bus_index("Nautilus")>=0 else "Master"
     add_child(_audio_player)
     _streams={
         "click":_make_wav("click"),
