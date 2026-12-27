@@ -12,10 +12,12 @@ const MissionState=preload("res://scripts/mission_state.gd")
 @onready var debug_tools=$Debug
 @onready var hud=$HUD
 @onready var interactions=$Interactions
+@onready var diegetic=$Diegetic
 
 var preview:=OS.get_cmdline_user_args().has("shots")
 var record:=OS.get_cmdline_user_args().has("reel")
-var cli_mode:=OS.get_cmdline_user_args().has("shots") or OS.get_cmdline_user_args().has("check") or OS.get_cmdline_user_args().has("bench") or OS.get_cmdline_user_args().has("highbench") or OS.get_cmdline_user_args().has("lowbench") or OS.get_cmdline_user_args().has("reel")
+var diegeticbench:=OS.get_cmdline_user_args().has("diegeticbench")
+var cli_mode:=OS.get_cmdline_user_args().has("shots") or OS.get_cmdline_user_args().has("check") or OS.get_cmdline_user_args().has("bench") or OS.get_cmdline_user_args().has("highbench") or OS.get_cmdline_user_args().has("lowbench") or OS.get_cmdline_user_args().has("reel") or OS.get_cmdline_user_args().has("diegeticbench")
 var quality:=Quality.QUALITY_ULTRA
 var mission
 var briefing_open:=false
@@ -32,10 +34,11 @@ func _ready():
     lighting.register_light(player.lamp)
     apply_quality(Quality.QUALITY_ULTRA)
     reel.setup(self,player.cam,lighting.lens,lighting,player,record)
-    audio.setup()
+    audio.setup(not cli_mode)
     debug_tools.setup(self,lighting,player,audio,reel,interactions)
     mission=MissionState.new()
     interactions.setup(self,self,player,mission,not cli_mode)
+    diegetic.setup(self,mission,materials,audio,not cli_mode or diegeticbench)
     hud.setup(self,not cli_mode)
     _refresh_mission_hud()
     if record:
@@ -44,7 +47,7 @@ func _ready():
     elif OS.get_cmdline_user_args().has("check"):
         preview=true
         debug_tools.verify()
-    elif OS.get_cmdline_user_args().has("bench") or OS.get_cmdline_user_args().has("highbench") or OS.get_cmdline_user_args().has("lowbench"):
+    elif OS.get_cmdline_user_args().has("bench") or OS.get_cmdline_user_args().has("highbench") or OS.get_cmdline_user_args().has("lowbench") or OS.get_cmdline_user_args().has("diegeticbench"):
         if OS.get_cmdline_user_args().has("highbench"):
             apply_quality(Quality.QUALITY_HIGH)
         elif OS.get_cmdline_user_args().has("lowbench"):
@@ -134,6 +137,7 @@ func can_interact()->bool:
 
 func interact_focused()->void:
     if not can_interact():return
+    var spot_id=interactions.focused_id
     var result=interactions.interact_focused()
     if result.is_empty():return
     interactions.play_sfx(str(result.get("sfx","")))
@@ -143,6 +147,7 @@ func interact_focused()->void:
     if not body.is_empty():open_briefing(str(result.get("briefing_title","")),body)
     interactions.refresh_prompt()
     _refresh_mission_hud()
+    if diegetic:diegetic.on_mission_action(spot_id,result)
 
 func reset_mission()->void:
     if not can_interact():return
@@ -151,6 +156,7 @@ func reset_mission()->void:
         hud.show_toast("完成紧急排压并解锁 B-03 后可按 R 重置演练")
         return
     mission.reset()
+    if diegetic:diegetic.reset()
     close_briefing()
     interactions.refresh_prompt()
     interactions.play_sfx("click")
