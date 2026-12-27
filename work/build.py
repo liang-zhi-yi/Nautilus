@@ -1,4 +1,4 @@
-import bpy as b,math,os,random,time
+import bpy as b,math,os,random,sys,time
 from mathutils import Vector as V, Matrix
 from math import pi,sin,cos,tau
 b.ops.wm.read_factory_settings(use_empty=True)
@@ -66,8 +66,42 @@ def wheel(c,n,r):
   d=a*sin(tau*i/5)+t*cos(tau*i/5)
   pipe(c-.032*n,c+r*d,.015,red)
  ring(c,n,r,.021,red);disk(c,n,.053,.054,red,32,.006);disk(c+n*.03,n,.03,.024,brass,6)
-font=b.data.fonts.load('C:/Windows/Fonts/impact.ttf')
-mono=b.data.fonts.load('C:/Windows/Fonts/consolab.ttf')
+_DISPLAY_FONTS={
+ "win32":["C:/Windows/Fonts/impact.ttf","C:/Windows/Fonts/arialbd.ttf"],
+ "darwin":["/System/Library/Fonts/Supplemental/Impact.ttf","/Library/Fonts/Impact.ttf","/System/Library/Fonts/Supplemental/Arial Bold.ttf","/System/Library/Fonts/Menlo.ttc","/System/Library/Fonts/SFNSMono.ttf"],
+ "linux":["/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf","/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf","/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf","/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
+}
+_MONO_FONTS={
+ "win32":["C:/Windows/Fonts/consolab.ttf","C:/Windows/Fonts/courbd.ttf"],
+ "darwin":["/System/Library/Fonts/Menlo.ttc","/System/Library/Fonts/SFNSMono.ttf","/System/Library/Fonts/Supplemental/Courier New Bold.ttf","/Library/Fonts/SFMono-Bold.otf"],
+ "linux":["/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf","/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf","/usr/share/fonts/truetype/liberation2/LiberationMono-Bold.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf","/usr/share/fonts/truetype/noto/NotoSansMono-Bold.ttf"],
+}
+def _font_candidates(table):
+ if sys.platform.startswith("win"):order=["win32","darwin","linux"]
+ elif sys.platform=="darwin":order=["darwin","win32","linux"]
+ else:order=["linux","darwin","win32"]
+ return [p for k in order for p in table[k]]
+def _load_font(env_var,candidates,label):
+ override=os.environ.get(env_var)
+ if override:
+  try:
+   f=b.data.fonts.load(override)
+   if f is not None:return f
+   print("Warning: %s=%s could not be loaded; trying platform candidates."%(env_var,override))
+  except Exception as exc:
+   print("Warning: %s=%s could not be loaded (%s); trying platform candidates."%(env_var,override,exc))
+ for path in candidates:
+  if not path or not os.path.isfile(path):continue
+  try:
+   f=b.data.fonts.load(path)
+   if f is not None:return f
+   print("Warning: font candidate '%s' could not be loaded."%path)
+  except Exception as exc:
+   print("Warning: font candidate '%s' could not be loaded (%s)."%(path,exc))
+ print("No %s font found; set %s to a font file or install a candidate font. Falling back to Blender's built-in font."%(label,env_var))
+ return None
+font=_load_font("NAUT_FONT_DISPLAY",_font_candidates(_DISPLAY_FONTS),"display")
+mono=_load_font("NAUT_FONT_MONO",_font_candidates(_MONO_FONTS),"mono")
 def label(c,n,word,h,m=ink,f=None):
  a,t,n=basis(n)
  d=b.data.curves.new('sign','FONT');d.body=word;d.font=f or font;d.size=h;d.align_x='CENTER';d.align_y='CENTER'
