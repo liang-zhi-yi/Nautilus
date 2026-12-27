@@ -277,27 +277,51 @@ func verify()->void:
         failures+=1
     if not main.mission.interact("valve_v03").ok or main.mission.stage!=MissionState.Stage.COMPLETE:
         failures+=1
+    # R is ignored when the mouse is released, when a briefing card is open, or during a tour.
+    Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
     press_key(KEY_R)
-    if main.mission.stage!=MissionState.Stage.INSPECT_LOG or not is_equal_approx(main.mission.pressure,5.22):
-        failures+=1
-    if main.mission.log_read or main.mission.oxygen_isolated or main.mission.ballast_vented or main.mission.tanks_purged or main.mission.sys_reset or main.mission.hatch_unlocked:
+    if main.mission.stage!=MissionState.Stage.COMPLETE or not is_equal_approx(main.mission.pressure,3.68) or not main.mission.hatch_unlocked:
         failures+=1
     main.open_briefing("TEST BRIEFING","模拟简报内容")
     if not main.briefing_open:
+        failures+=1
+    press_key(KEY_R)
+    if main.mission.stage!=MissionState.Stage.COMPLETE or not is_equal_approx(main.mission.pressure,3.68) or not main.briefing_open:
         failures+=1
     var mouse_before=Input.mouse_mode
     press_key(KEY_ESCAPE)
     if main.briefing_open or main._quitting or Input.mouse_mode!=mouse_before:
         failures+=1
+    if main.mission.stage!=MissionState.Stage.COMPLETE or not is_equal_approx(main.mission.pressure,3.68):
+        failures+=1
     main.open_briefing("TEST BRIEFING","模拟简报内容")
     press_key(KEY_E)
     if main.briefing_open or main._quitting:
+        failures+=1
+    if main.mission.stage!=MissionState.Stage.COMPLETE or not is_equal_approx(main.mission.pressure,3.68):
+        failures+=1
+    Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+    if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+        press_key(KEY_R)
+    else:
+        main.mission.reset()
+    if main.mission.stage!=MissionState.Stage.INSPECT_LOG or not is_equal_approx(main.mission.pressure,5.22):
+        failures+=1
+    if main.mission.log_read or main.mission.oxygen_isolated or main.mission.ballast_vented or main.mission.tanks_purged or main.mission.sys_reset or main.mission.hatch_unlocked:
+        failures+=1
+    if not complete_mission(main.mission):
+        failures+=1
+    press_key(KEY_TAB)
+    if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+        failures+=1
+    press_key(KEY_R)
+    if main.mission.stage!=MissionState.Stage.COMPLETE or not is_equal_approx(main.mission.pressure,3.68) or not main.mission.hatch_unlocked:
         failures+=1
     press_key(KEY_C)
     press_key(KEY_E)
     press_key(KEY_R)
     press_key(KEY_C)
-    if reel.touring or main.mission.stage!=MissionState.Stage.INSPECT_LOG or not is_equal_approx(main.mission.pressure,5.22) or main.briefing_open:
+    if reel.touring or main.mission.stage!=MissionState.Stage.COMPLETE or not is_equal_approx(main.mission.pressure,3.68) or main.briefing_open:
         failures+=1
     if main.hud.enabled or main.hud.visible:
         failures+=1
@@ -321,6 +345,11 @@ func press_key(code:int)->void:
     event.keycode=code
     event.pressed=true
     dispatch(event)
+
+func complete_mission(mission)->bool:
+    for id in ["ballast_log","valve_v03","valve_v04","valve_v05","sys_panel","hatch_b03"]:
+        if not mission.interact(id).ok:return false
+    return mission.stage==MissionState.Stage.COMPLETE
 
 func shadow_state_matches(ultra:bool)->bool:
     var enabled_count=0

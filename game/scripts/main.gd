@@ -145,7 +145,7 @@ func interact_focused()->void:
     _refresh_mission_hud()
 
 func reset_mission()->void:
-    if preview or reel.touring:return
+    if not can_interact():return
     if not mission.is_complete():
         interactions.play_sfx("deny")
         hud.show_toast("完成紧急排压并解锁 B-03 后可按 R 重置演练")
