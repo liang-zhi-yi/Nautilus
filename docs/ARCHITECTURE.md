@@ -73,7 +73,7 @@ Ballast (Node3D, game/scripts/main.gd)
 - `quit_game()` 先 `await audio.shutdown()`，再 `get_tree().quit(code)`。
 - `audio.shutdown()`：`stop()`、`stream = null`，然后等待 **2 次 `AudioServer` mix 周期**（通过 `AudioServer.get_time_since_last_mix()` 回落判定发生了新的 mix；`SHUTDOWN_TIMEOUT_MS = 1000` 兜底）后才返回。
 - 原因：`hull.ogg` 的 Ogg 播放实例（`OggPacketSequence`、`AudioStreamOggVorbis`、`AudioStreamPlaybackOggVorbis`、`OggPacketSequencePlayback`）及 `res://hull.ogg`、`res://hull.ogg::OggPacketSequence_*` 由音频线程持有；不等音频线程处理停播就退出会打印 `ObjectDB instances were leaked at exit` / `resources still in use at exit`。固定 0.25 秒等待在 CPU 竞争下会偶发失败，因此**不要改回固定延时**。
-- 实测现状：headless 单进程与 8 并发 `check` 均 0 泄漏；GUI 退出仅剩「已知限制」中的 7 RIDs Texture 引擎级告警。
+- 实测现状：headless 单进程与 8 并发 `check` 均 0 泄漏；GUI 退出仅剩「已知限制」记录的 Godot 4.7.2 引擎级 ReflectionAtlas 纹理 RID 告警（固定 7 个 Texture RID，非项目代码泄漏）。
 
 ## InputMap 动作表
 
@@ -199,7 +199,12 @@ Shader 内写有默认值，同时 `cabin_materials.gd` 顶部用 `OCEAN_*` / `R
 
 ## 已知限制
 
-1. **GUI（Metal）退出纹理 RID 告警**：GUI 模式退出时仍会打印基线既有的 `WARNING: 7 RIDs of type "Texture" were leaked.`（`rendering_device.cpp` 收尾阶段），属引擎渲染层残留；headless 模式没有该告警。音频/ObjectDB 退出泄漏已在 `feature/input-hud`（`c6414f2`）中修复。
+1. **GUI 退出 `7 RIDs of type "Texture"` 告警（Godot 4.7.2 引擎级，已定位根因）**：
+   - **现象**：GUI 模式退出时打印 `WARNING: 7 RIDs of type "Texture" were leaked.`（`rendering_device.cpp` 收尾阶段）；headless 模式无此告警。
+   - **根因**：测试 Agent 只读二分定位为 Godot 4.7.2 引擎 `ReflectionProbe` / `ReflectionAtlas` 退出清理缺失——RD 后端在 `LightStorage::_reflection_atlas_clear()` 泄漏 6 个 cubemap `color_views` + 1 个 `color_buffer`，合计 7 个 Texture RID。触发范围为 RD 后端（Metal Forward+ / Mobile 与 Vulkan Forward+ 均复现；OpenGL3 Compatibility 不复现）。
+   - **影响范围**：仅在退出时产生 WARNING，进程退出码仍为 0，不影响运行帧循环与画面/性能；多探针或同一进程内重复创建/销毁固定为 7 个 RID，不累计。
+   - **上游跟踪**：Godot issue [#122498](https://github.com/godotengine/godot/issues/122498)；修复 PR [#124743](https://github.com/godotengine/godot/pull/124743)（目标 milestone Godot 4.8，当前 4.7.2.stable 尚未包含）。
+   - **项目侧策略**：不在项目代码中删除 `ReflectionProbe` 或改 `UPDATE_ALWAYS` 等方式绕过（会改变既有反射行为且无必要）；升级到包含修复的 Godot 4.8+ 后该告警自然消除。音频/ObjectDB 退出泄漏已在 `feature/input-hud`（`c6414f2` 的 2 次 `AudioServer` mix 周期排空）中修复，与本告警无关。
 2. **导出预设与模板**：[game/export_presets.cfg](../game/export_presets.cfg) 已包含 Windows、macOS、Linux 三端预设（详情见上节）；macOS/Linux 使用本机已安装的官方导出模板，Windows 仍可选用未入库的 `work/template.exe` 或清空后用官方模板；仓库不包含任何导出模板二进制，未安装模板时无法直接产出安装包。
 3. **`L` 键照明范围**：`cabin_lighting.gd::switch_power()` 目前只切换部分灯组——`lights` 数组可见性（3 盏主顶灯 + fill + edge）、`emergency` 6 盏能量（0.38 ↔ 1.22）、`GlowCool` 自发光亮度（3.85 ↔ 0）与底色、`Environment.ambient_light_energy`（0.079 ↔ 0.054）。扫灯 `sweep_lights`（3 盏 `SpotLight3D`）、工作灯 `work_lamp`、舷窗 rim 灯、暖色辅灯与指示灯等保持常亮/原行为，属后续照明系统扩展点。
 4. **Blender 生成器跨平台**：[work/build.py](../work/build.py) 已支持 `NAUT_FONT_DISPLAY` / `NAUT_FONT_MONO` 环境变量、按平台优先级探测候选字体以及 Blender 内置默认字体回退，不再硬编码 Windows 字体；实际重跑仍需要 Blender 5.2 LTS，且运行前需按资产约定获取锁并提交手工修改。

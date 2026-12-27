@@ -49,7 +49,7 @@
 - 照明系统完善：`L` 键当前只切换部分灯组（见 [ARCHITECTURE.md](ARCHITECTURE.md) 已知限制），后续扩展为全灯组联动。
 - HUD/本地化：内置 CJK 字体或中英文切换，避免依赖系统字体。
 - 音频：分层环境音与交互反馈。
-- 跟踪并处理 GUI 退出时的 `7 RIDs of type "Texture"` 引擎级告警（Godot 上游修复或渲染清理方案研究）。
+- GUI 退出 `7 RIDs of type "Texture"` 告警：已由测试 Agent 只读二分定位为 Godot 4.7.2 引擎级 `ReflectionProbe` / `ReflectionAtlas` 退出清理缺失（RD 后端 `LightStorage::_reflection_atlas_clear()` 泄漏 6 个 cubemap `color_views` + 1 个 `color_buffer` = 7 个 Texture RID；Metal/Vulkan 复现、OpenGL3 Compatibility 不复现；仅退出 WARNING、退出码 0、不影响运行且不累计，详见 [ARCHITECTURE.md](ARCHITECTURE.md) 已知限制）。上游见 Godot issue [#122498](https://github.com/godotengine/godot/issues/122498) 与 PR [#124743](https://github.com/godotengine/godot/pull/124743)（目标 Godot 4.8）；项目侧不做 hack（不删 `ReflectionProbe`、不改 `UPDATE_ALWAYS`），待升级 Godot 4.8+ 自然消除。
 
 ## 多成员协作 / Worktree 分支规则
 
@@ -66,7 +66,7 @@
   - 权限：写权限未开通前只做本地提交、**不 push**；授权后推送功能分支并向 `dev` 发起合并请求，`main` 只由维护者从验收通过的 `dev` 更新。
 - **提交前自测清单**：
   1. `godot --headless --path game --import` 无 error/warning；
-  2. `godot --headless --verbose --path game -- check`：退出码 0、`checks failed 0`、无退出泄漏与 ERROR/WARNING（GUI 已知的 7 RIDs Texture 除外）；
+  2. `godot --headless --verbose --path game -- check`：退出码 0、`checks failed 0`、无退出泄漏与 ERROR/WARNING（GUI 退出时已知的 Godot 4.7.2 ReflectionAtlas 7 Texture RID 引擎告警除外，见 [ARCHITECTURE.md](ARCHITECTURE.md)）；
   3. GUI `godot --path game -- shots`（设置 `NAUT_SHOTS`）：7 张 PNG 正常、无 shader 编译报错，并覆盖 `NAUT_SHOTS` 未设置/普通文件（exit 1、无 `(error 0)`、原文件不变）/嵌套目录自动创建（exit 0）三种边界；视觉改动需用 `--fixed-fps 60` 对基线做逐像素 A/B 或截图目检；
   4. 性能改动运行 `bench`、`highbench` 与 `lowbench`，同机同轮对比并记录 FPS/p95/tris；
   5. 文档改动检查相对链接与文件引用全部存在，不写入本机私有绝对路径或临时脚本路径。
