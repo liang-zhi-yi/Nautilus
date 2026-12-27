@@ -6,7 +6,7 @@
 
 用 Godot 4.7 导入本仓库的 [game/project.godot](game/project.godot)，等待首次导入完成，按 F5 运行。
 游戏直接使用随仓库提供的 [game/cabin.glb](game/cabin.glb)、贴图和环境音，运行时无需 Blender。
-导出 Windows 版本时可自行在本机放置匹配版本的 `work/template.exe`，或在导出预设中清空自定义发行模板路径并使用已安装的官方模板；当前 [game/export_presets.cfg](game/export_presets.cfg) 仅包含 Windows 预设，详见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+[game/export_presets.cfg](game/export_presets.cfg) 现包含 Windows、macOS（universal，输出 `../Nautilus-macOS.zip`，已关闭 codesign/notarization）与 Linux（x86_64，输出 `../Nautilus-Linux.x86_64`）三端预设。macOS/Linux 的自定义模板留空以使用已安装的官方导出模板；Windows 可自行在本机放置匹配版本的 `work/template.exe`，或清空自定义模板路径改用官方模板。本机未安装导出模板时无法直接产出安装包，详见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
 ### 操作
 
@@ -42,7 +42,7 @@ godot --headless --path game --import
 - `LOW`（`lowbench` / 再按 `P` 一次）：关闭 SSR、体积雾、TAA、全部灯阴影与 DOF；保留 SSAO、Glow、ReflectionProbe、Film、全部灯光数量；3D 目标宽度 960（1600×900 下内部约 960×540）。
 
 - **参数不能带前导横线**：写成 `-- --check` 时用户参数是 `["--check"]`，不会命中任何模式，游戏会按正常交互启动并在无头环境中挂起（看起来像卡死）。`shots`/`bench`/`highbench`/`lowbench`/`reel` 同理。
-- **`NAUT_SHOTS` 行为**：`shots` 使用该环境变量作为输出目录。未设置、或路径无法创建（例如指向一个普通文件）时会打印清晰错误并以退出码 1 结束；目录不存在会自动创建；运行中写 PNG 失败也会报错并计入非零退出码。
+- **`NAUT_SHOTS` 行为**：`shots` 使用该环境变量作为输出目录。未设置、或路径无法创建时会打印清晰错误并以退出码 1 结束；若该路径已存在且是普通文件，会在创建目录前直接报错说明“是普通文件而不是目录”（不会再出现误导性的 `(error 0)`），不修改原文件内容；目录不存在（含多级嵌套）会自动创建；运行中写 PNG 失败也会报错并计入非零退出码。
 - 所有命令行模式都会禁用输入并隐藏 HUD；退出时统一先停止音频并等待 2 次 `AudioServer` mix 周期释放播放实例，因此 `check` 的实时耗时会略高于纯逻辑自检（约 0.5 秒量级）。
 
 ## 项目结构
@@ -75,8 +75,8 @@ git push -u origin feature/cabin
 ## 资产与已知限制
 
 - [Pressure.blend](Pressure.blend) 是可编辑场景，修改几何后请同步导出 [game/cabin.glb](game/cabin.glb)。两种二进制文件都不便合并，请先协调编辑时间并禁止并行修改；`Pressure.blend`、`game/cabin.glb` 与金属贴图（`game/metal_plate*.jpg`，合计约 41 MB）当前**未启用 Git LFS**（[.gitattributes](.gitattributes) 仅声明 `binary`），LFS 评估与锁定约定见 [docs/ROADMAP.md](docs/ROADMAP.md)。
-- [work/build.py](work/build.py) 与 [work/finish.py](work/finish.py) 用于从头生成几何。其中 `work/build.py` 第 69–70 行硬编码了 Windows 字体路径（`C:/Windows/Fonts/impact.ttf` 即 Impact、`C:/Windows/Fonts/consolab.ttf` 即 Consolas Bold），macOS/Linux 无法直接重跑生成器；跨平台字体回退计划见 [docs/ROADMAP.md](docs/ROADMAP.md)。运行生成器会覆盖 `Pressure.blend` 与 `game/cabin.glb`，请先提交手工修改并确认已拿到资产锁。
+- [work/build.py](work/build.py) 与 [work/finish.py](work/finish.py) 用于从头生成几何，实际重跑仍需要 Blender 5.2 LTS。`build.py` 的字体加载已支持跨平台：优先读取环境变量 `NAUT_FONT_DISPLAY` / `NAUT_FONT_MONO`，否则按平台优先级探测候选字体（Windows：Impact / Consolas Bold；macOS：Impact / Arial Bold / Menlo / SF Mono；Linux：DejaVu Sans Condensed Bold / Liberation Sans Bold / DejaVu Sans Mono Bold 等），全部找不到时打印提示并回退 Blender 内置默认字体。运行生成器会覆盖 `Pressure.blend` 与 `game/cabin.glb`，请先提交手工修改并确认已拿到资产锁。
 - 金属贴图来自 Poly Haven 的 [Metal Plate](https://polyhaven.com/a/metal_plate) 和 [Metal Plate 02](https://polyhaven.com/a/metal_plate_02)，使用 [CC0](https://polyhaven.com/license)。
 - `game/hull.ogg` 为 Sound 生成并经过均衡、增益和循环处理的环境音。
-- 当前已知限制：GUI（Metal）退出时仍会出现基线既有的 `WARNING: 7 RIDs of type "Texture" were leaked.` 引擎渲染层残留告警（无头模式无此告警）；`game/export_presets.cfg` 仅有 Windows 预设且依赖未入库的 `work/template.exe`；`L` 键目前只切换部分灯组（主灯、应急灯、冷光与环境光），扫灯/工作灯/舷窗 rim 灯保持常亮，详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+- 当前已知限制：GUI（Metal）退出时仍会出现基线既有的 `WARNING: 7 RIDs of type "Texture" were leaked.` 引擎渲染层残留告警（无头模式无此告警）；三端导出预设虽已配置，但官方导出模板未入版本库（需本机安装匹配的 Godot 4.7 模板，Windows 仍可选用未入库的 `work/template.exe`）；`L` 键目前只切换部分灯组（主灯、应急灯、冷光与环境光），扫灯/工作灯/舷窗 rim 灯保持常亮，详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 - Godot 采用 MIT 许可，见 [许可文本](work/GODOT-LICENSE.txt) 和 [第三方许可清单](https://github.com/godotengine/godot/blob/4.7-stable/COPYRIGHT.txt)。

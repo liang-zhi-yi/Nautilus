@@ -32,7 +32,7 @@ Ballast (Node3D, game/scripts/main.gd)
 | [player_controller.gd](../game/scripts/player_controller.gd) | 创建 `CharacterBody3D` 胶囊玩家、`Camera3D`、手电 `SpotLight3D`；处理鼠标视角、WASD/Shift 移动（`InputMap` 动作）、右键近看（DOF 与 FOV）；`apply_quality()` 切换 TAA、3D 目标宽度与 DOF，`apply_resolution()` 按当前预设计算缩放；`low` 为 `preset == QUALITY_LOW` 的只读属性。 |
 | [camera_reel.gd](../game/scripts/camera_reel.gd) | 20 秒运镜：`start()`/`end()`/`step(dt)`/`compose()`/`dolly()`；保存并恢复相机、FOV、手电、照明状态与 lens DOF；`record`（`reel` 参数）模式下结束时调用 `main.quit_game()`。 |
 | [audio_controller.gd](../game/scripts/audio_controller.gd) | 继承 `AudioStreamPlayer`；加载并循环播放 `hull.ogg`、0.9 秒淡入、`toggle_mute()`（`stream_paused`）、`shutdown()`（停播清空并等待 2 次音频 mix 周期）。 |
-| [debug_tools.gd](../game/scripts/debug_tools.gd) | CLI 自测与调试：`verify()`、`shots()`、`benchmark()`，以及 `dispatch()`/`press_key()` 输入模拟辅助；`verify()` 全程只输出 4 行 `check ...` 与 `checks failed <n>`，其余断言（含三档画质与阴影恢复）静默计数；`benchmark()` 在原有 `BENCH ...` 行前输出 `PRESET <NAME>` 行。 |
+| [debug_tools.gd](../game/scripts/debug_tools.gd) | CLI 自测与调试：`verify()`、`shots()`、`benchmark()`，以及 `dispatch()`/`press_key()` 输入模拟辅助；`verify()` 全程只输出 4 行 `check ...` 与 `checks failed <n>`，其余断言（含三档画质与阴影恢复）静默计数；`benchmark()` 在原有 `BENCH ...` 行前输出 `PRESET <NAME>` 行；`shots()` 按序校验 `NAUT_SHOTS`（空值 / 普通文件 / 目录创建失败均打印清晰错误并 `quit_game(1)`，普通文件在创建目录前拦截，不输出误导性的 `(error 0)`，已存在目录直接复用，不存在则递归创建）。 |
 | [hud.gd](../game/scripts/hud.gd) | `CanvasLayer` HUD：中心准星、左下操作提示条、顶部短时 toast；仅正常游玩启用，所有 CLI/preview 模式禁用；系统字体回退。 |
 
 ## 启动初始化顺序与每帧流程
@@ -180,11 +180,28 @@ Shader 内写有默认值，同时 `cabin_materials.gd` 顶部用 `OCEAN_*` / `R
 - `radar.gdshader` 的新公式 `(vec2(-pos.z, pos.y) - radar_center) / radar_radius` 与原式位级等价。
 - 纯清理/参数化分支必须保持视觉零变化；验证方式为 `--fixed-fps 60` 下对基线与改动分支各跑一次 `shots`，逐像素对比。`feature/shaders-polish`（`41fce51`）实测 7 张图 mean abs diff ≤ 0.0002、最大像素差 0–3、无像素差 > 2，与重复运行同一基线代码的噪声水平一致。
 
+## 导出预设与跨平台构建（feature/export-crossplatform）
+
+[game/export_presets.cfg](../game/export_presets.cfg) 保留既有 Windows 预设并新增 macOS / Linux 预设。三份预设均可被 Godot 加载并被 `--export-release <preset>` 识别；本机 `export_templates/` 为空，实际产出安装包前需安装匹配的 Godot 4.7 官方导出模板（模板二进制不入版本库）。
+
+| 预设 | platform | 输出路径 | 模板来源 | 关键设置 |
+|---|---|---|---|---|
+| `[preset.0]` Windows | `Windows Desktop` | `../Nautilus.exe` | `custom_template/release="../work/template.exe"`（未入库；可清空后使用官方模板） | 既有配置保持不变：`x86_64`、`embed_pck=true`、`application/export_angle=2` |
+| `[preset.1]` macOS | `macOS` | `../Nautilus-macOS.zip` | 自定义模板留空，使用官方 `macos.zip` | `binary_format/architecture="universal"`、bundle id `com.nautilus.ballast03`、`codesign/codesign=0`、`notarization/notarization=0`（无证书环境不启用签名/公证） |
+| `[preset.2]` Linux | `Linux` | `../Nautilus-Linux.x86_64` | 自定义模板留空，使用官方 Linux 模板 | `binary_format/architecture="x86_64"`、`embed_pck=true`、`debug/export_console_wrapper=0`、S3TC/BPTC 纹理格式 |
+
+`work/build.py` 字体加载（`_load_font(env_var, candidates, label)`，纯 Python 可单测）：
+
+- 优先读取环境变量 `NAUT_FONT_DISPLAY` / `NAUT_FONT_MONO` 指向的字体文件并调用 `b.data.fonts.load()`；加载失败时打印告警并继续。
+- 否则按当前平台优先顺序探测候选路径：Windows 为 `C:/Windows/Fonts/impact.ttf`（Impact）、`C:/Windows/Fonts/consolab.ttf`（Consolas Bold）及 Arial Bold/Courier New Bold 后备；macOS 为 Impact / Arial Bold / Menlo / SF Mono 等常见位置；Linux 为 DejaVu Sans Condensed Bold / Liberation Sans Bold / DejaVu Sans Mono Bold 等。
+- 全部候选不存在或加载失败时打印清晰提示并返回 `None`；`label()` 保持原逻辑 `d.font = f or font`，在 `None` 时回退 Blender 内置默认字体，不崩溃。
+- 未改动任何几何生成逻辑，`work/finish.py` 未修改；实际重跑仍需要 Blender 5.2 LTS。
+
 ## 已知限制
 
 1. **GUI（Metal）退出纹理 RID 告警**：GUI 模式退出时仍会打印基线既有的 `WARNING: 7 RIDs of type "Texture" were leaked.`（`rendering_device.cpp` 收尾阶段），属引擎渲染层残留；headless 模式没有该告警。音频/ObjectDB 退出泄漏已在 `feature/input-hud`（`c6414f2`）中修复。
-2. **导出预设**：[game/export_presets.cfg](../game/export_presets.cfg) 目前仅包含 Windows 预设，且 `custom_template/release` 指向未纳入版本库的 `work/template.exe`（可在本机放置匹配模板或清空该路径使用官方模板）；macOS/Linux 导出预设待 `feature/export-crossplatform`。
+2. **导出预设与模板**：[game/export_presets.cfg](../game/export_presets.cfg) 已包含 Windows、macOS、Linux 三端预设（详情见上节）；macOS/Linux 使用本机已安装的官方导出模板，Windows 仍可选用未入库的 `work/template.exe` 或清空后用官方模板；仓库不包含任何导出模板二进制，未安装模板时无法直接产出安装包。
 3. **`L` 键照明范围**：`cabin_lighting.gd::switch_power()` 目前只切换部分灯组——`lights` 数组可见性（3 盏主顶灯 + fill + edge）、`emergency` 6 盏能量（0.38 ↔ 1.22）、`GlowCool` 自发光亮度（3.85 ↔ 0）与底色、`Environment.ambient_light_energy`（0.079 ↔ 0.054）。扫灯 `sweep_lights`（3 盏 `SpotLight3D`）、工作灯 `work_lamp`、舷窗 rim 灯、暖色辅灯与指示灯等保持常亮/原行为，属后续照明系统扩展点。
-4. **Blender 生成器跨平台**：[work/build.py](../work/build.py) 第 69–70 行硬编码 `C:/Windows/Fonts/impact.ttf`（Impact）与 `C:/Windows/Fonts/consolab.ttf`（Consolas Bold），macOS/Linux 无法直接重跑生成器；跨平台字体回退待 `feature/export-crossplatform`。
+4. **Blender 生成器跨平台**：[work/build.py](../work/build.py) 已支持 `NAUT_FONT_DISPLAY` / `NAUT_FONT_MONO` 环境变量、按平台优先级探测候选字体以及 Blender 内置默认字体回退，不再硬编码 Windows 字体；实际重跑仍需要 Blender 5.2 LTS，且运行前需按资产约定获取锁并提交手工修改。
 5. **中文 HUD 字体**：依赖操作系统字体回退，未内置字体资产；无 CJK 字体的平台可能显示方框。
 6. **资产协作**：`Pressure.blend`、`game/cabin.glb` 与贴图未启用 Git LFS，禁止并行修改；规则见 [ROADMAP.md](ROADMAP.md)。

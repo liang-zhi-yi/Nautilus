@@ -23,9 +23,18 @@ func shots()->void:
         printerr("NAUT_SHOTS environment variable is not set; cannot save screenshots.")
         main.quit_game(1)
         return
-    var dir_error=DirAccess.make_dir_recursive_absolute(path)
-    if dir_error!=OK or not DirAccess.dir_exists_absolute(path):
-        printerr("Cannot create NAUT_SHOTS directory '%s' (error %d)."%[path,dir_error])
+    if FileAccess.file_exists(path):
+        printerr("NAUT_SHOTS path '%s' is a regular file, not a directory; cannot save screenshots."%path)
+        main.quit_game(1)
+        return
+    if not DirAccess.dir_exists_absolute(path):
+        var dir_error=DirAccess.make_dir_recursive_absolute(path)
+        if dir_error!=OK or not DirAccess.dir_exists_absolute(path):
+            printerr("Cannot create NAUT_SHOTS directory '%s' (error %d)."%[path,dir_error])
+            main.quit_game(1)
+            return
+    if not DirAccess.dir_exists_absolute(path):
+        printerr("NAUT_SHOTS path '%s' is not a directory; cannot save screenshots."%path)
         main.quit_game(1)
         return
     var failures=0

@@ -13,9 +13,10 @@
 | `feature/input-hud` | `c6414f2` | 15 个 `InputMap` 动作、运镜防误触、两段式 `Esc`、HUD（所有 preview/CLI 模式隐藏）、2 次 `AudioServer` mix 周期音频排空加固；单进程与 8 并发 `check` 均 0 泄漏。 |
 | `feature/shaders-polish` | `41fce51` | 清理死变量（`damp`/`fresnel`/`p`）、舷窗/雷达/甲板坐标 uniform 参数化、移除 `Radar` 上无效的 `grime` 绑定；`--fixed-fps 60` 截图 A/B 逐像素验证零视觉变化。 |
 | `feature/docs-roadmap` | `1abb2ac` | 更新 [README.md](../README.md)，新增本文档与 [ARCHITECTURE.md](ARCHITECTURE.md)。 |
-| `feature/perf-tuning` | 本分支（基于 `1abb2ac`） | 三档画质预设（默认 `ULTRA` 保持原视觉基线；`HIGH` 关 SSR + 全灯阴影；`LOW` 再关体积雾/TAA、目标宽度 960、关 DOF）、`P` 循环切换与 toast、`highbench` CLI、`verify()` 阴影恢复/切档断言；待测试 Agent 验收。 |
+| `feature/perf-tuning` | `930d6f2` | 三档画质预设（默认 `ULTRA` 保持原视觉基线；`HIGH` 关 SSR + 全灯阴影；`LOW` 再关体积雾/TAA、目标宽度 960、关 DOF）、`P` 循环切换与 toast、`highbench` CLI、`verify()` 阴影恢复/切档断言；已完成本地提交，待测试 Agent 验收。 |
+| `feature/export-crossplatform` | 本分支（基于 `930d6f2`） | 新增 macOS / Linux 导出预设（官方模板、关闭 macOS 签名/公证）、`work/build.py` 跨平台字体回退（环境变量/候选路径/Blender 内置回退）、`NAUT_SHOTS` 普通文件清晰报错；待测试 Agent 验收。 |
 
-提交链：`4792364 → 331130e → c6414f2 → 41fce51 → 1abb2ac → feature/perf-tuning`。`ABLATION.md` 已完成；在测试 Agent 完成 `refactor-scenes` A/B 回归与各功能分支验收后，由协调者决定合入 `dev` 的顺序；每个功能分支从已验收的最新提交拉出，避免跨分支重复实现。
+提交链：`4792364 → 331130e → c6414f2 → 41fce51 → 1abb2ac → 930d6f2 → feature/export-crossplatform`。`ABLATION.md` 已完成；在测试 Agent 完成 `refactor-scenes` A/B 回归与各功能分支验收后，由协调者决定合入 `dev` 的顺序；每个功能分支从已验收的最新提交拉出，避免跨分支重复实现。
 
 ## 后续阶段与模块归属
 
@@ -29,11 +30,13 @@
 - **涉及文件**：`game/scripts/quality.gd`（新增）、`main.gd`、`cabin_lighting.gd`、`player_controller.gd`、`debug_tools.gd`、`README.md`、`docs/ARCHITECTURE.md`、`docs/ROADMAP.md`；未改 `*.gdshader`、`project.godot`、`InputMap` 或资产。
 - **约束**：不删除/减少任何灯光，不改 `*.gdshader`、`cull_mode`，不关 Film；默认 `ULTRA` 保持基线视觉；与核心玩法分支避免并行修改 `main.gd`/`project.godot` 等共享文件；后续优化须同机同轮记录 `bench`/`highbench`/`lowbench`/`tris`。
 
-### 2. `feature/export-crossplatform`
+### 2. `feature/export-crossplatform`（已实现，待测试 Agent 验收）
 
-- **目标**：补齐 macOS/Linux 导出预设与验证（[game/export_presets.cfg](../game/export_presets.cfg) 当前仅 Windows 预设且引用未入库的 `work/template.exe`）；提供模板获取/配置说明；补齐文档。
-- **Blender 生成器跨平台**：[work/build.py](../work/build.py) 第 69–70 行硬编码 Windows 字体路径（Impact / Consolas Bold），需改为跨平台字体查找/回退（系统字体或随仓库字体），并同步检查 [work/finish.py](../work/finish.py) 的跨平台行为；改动前后需对比导出模型，保持外观与几何一致。
-- **预计涉及文件**：`game/export_presets.cfg`、`work/build.py`、`work/finish.py`、`work/` 下的字体/模板说明、`docs/` 文档。**生成器运行前必须先拿到资产锁并提交手工修改。**
+- **导出预设**：[game/export_presets.cfg](../game/export_presets.cfg) 保留既有 `[preset.0]` Windows 预设不动，新增 `[preset.1]` macOS（`platform="macOS"`、`export_path="../Nautilus-macOS.zip"`、`binary_format/architecture="universal"`、`codesign/codesign=0`、`notarization/notarization=0`，自定义模板留空使用官方模板）与 `[preset.2]` Linux（`platform="Linux"`、`export_path="../Nautilus-Linux.x86_64"`、`binary_format/architecture="x86_64"`，自定义模板留空使用官方模板）。`--headless --path game --import` 无报错，`--export-release "macOS"/"Linux"/"Windows"` 均能识别预设；当前本机 `export_templates/` 为空，仅报模板缺失，实际打包需安装匹配的 Godot 4.7 官方模板。详见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+- **Blender 生成器跨平台**：[work/build.py](../work/build.py) 字体加载改为 `_load_font(env_var, candidates, label)`：优先 `NAUT_FONT_DISPLAY`/`NAUT_FONT_MONO` 环境变量，其次按平台优先级探测候选字体（Windows Impact/Consolas Bold；macOS Impact/Arial Bold/Menlo/SF Mono；Linux DejaVu Sans Condensed Bold/Liberation Sans Bold/DejaVu Sans Mono Bold 等），全部找不到时打印提示并返回 `None`，由 `label()` 的 `d.font = f or font` 回退 Blender 内置默认字体。未改动任何几何生成逻辑与 `work/finish.py`；已通过 `py_compile` 与 AST/mock 单元测试覆盖环境变量优先、候选探测、加载失败继续与全缺失回退。实际重跑仍需 Blender 5.2 LTS。
+- **`NAUT_SHOTS` 普通文件报错**：[debug_tools.gd](../game/scripts/debug_tools.gd) 在调用 `make_dir_recursive_absolute()` 前检查 `FileAccess.file_exists(path)`，若目标是普通文件直接打印「is a regular file, not a directory」并 `exit 1`，不再出现误导性的 `(error 0)`，且不改动原文件内容；已有目录跳过创建，不存在则递归创建，创建失败仍输出真实 `dir_error`。
+- **涉及文件**：`game/export_presets.cfg`、`work/build.py`、`game/scripts/debug_tools.gd`、`README.md`、`docs/ARCHITECTURE.md`、`docs/ROADMAP.md`。未修改任何其他脚本、shader、`work/finish.py` 或二进制资产；测试临时目录均在系统临时目录并在验收后清理。
+- **后续验收**：安装 Godot 4.7 官方导出模板后实际导出 macOS/Linux 包并启动验证；在 Blender 5.2 LTS 上用新字体回退跑一次生成器并与现有 `Pressure.blend`/`game/cabin.glb` 对比（需先获取资产锁）。
 
 ### 3. 核心玩法阶段
 
@@ -64,7 +67,7 @@
 - **提交前自测清单**：
   1. `godot --headless --path game --import` 无 error/warning；
   2. `godot --headless --verbose --path game -- check`：退出码 0、`checks failed 0`、无退出泄漏与 ERROR/WARNING（GUI 已知的 7 RIDs Texture 除外）；
-  3. GUI `godot --path game -- shots`（设置 `NAUT_SHOTS`）：7 张 PNG 正常、无 shader 编译报错；视觉改动需用 `--fixed-fps 60` 对基线做逐像素 A/B 或截图目检；
+  3. GUI `godot --path game -- shots`（设置 `NAUT_SHOTS`）：7 张 PNG 正常、无 shader 编译报错，并覆盖 `NAUT_SHOTS` 未设置/普通文件（exit 1、无 `(error 0)`、原文件不变）/嵌套目录自动创建（exit 0）三种边界；视觉改动需用 `--fixed-fps 60` 对基线做逐像素 A/B 或截图目检；
   4. 性能改动运行 `bench`、`highbench` 与 `lowbench`，同机同轮对比并记录 FPS/p95/tris；
   5. 文档改动检查相对链接与文件引用全部存在，不写入本机私有绝对路径或临时脚本路径。
 
@@ -72,7 +75,7 @@
 
 - **二进制资产禁止并行修改**：[Pressure.blend](../Pressure.blend)、[game/cabin.glb](../game/cabin.glb) 与金属贴图（`game/metal_plate*.jpg`，连同前两者合计约 41 MB）不便合并。需要修改时先在协作通道/Issue 声明并预约时间窗，拿到独占锁后由单一 owner 编辑、导出、提交；锁释放前其他成员不得运行 `work/build.py`/`work/finish.py` 或重新导出 `cabin.glb`。
 - **改几何后的联动**：同步导出 `game/cabin.glb`；若舷窗或雷达位置变化，同步更新 `game/scripts/cabin_materials.gd` 顶部常量与对应 shader 的 uniform 默认值（镜像规则见 [ARCHITECTURE.md](ARCHITECTURE.md)）。
-- **生成器**：[work/build.py](../work/build.py) 与 [work/finish.py](../work/finish.py) 会覆盖 `Pressure.blend` 与 `game/cabin.glb`，运行前先提交手工修改并确认已拿到资产锁。跨平台字体方案落地前（见 `feature/export-crossplatform`），macOS/Linux 不要直接重跑生成器。
+- **生成器**：[work/build.py](../work/build.py) 与 [work/finish.py](../work/finish.py) 会覆盖 `Pressure.blend` 与 `game/cabin.glb`，运行前先提交手工修改并确认已拿到资产锁。`build.py` 已具备跨平台字体回退（环境变量/候选路径/Blender 默认字体），但实际重跑仍需 Blender 5.2 LTS，并建议先对比生成结果再覆盖二进制资产。
 - **Git LFS 评估**：当前**未启用** Git LFS（[.gitattributes](../.gitattributes) 仅声明 `binary`，本机也未安装 `git lfs`）。现有二进制约：`Pressure.blend` 6.9 MB、`game/cabin.glb` 19 MB、6 张贴图约 15 MB。若后续模型/贴图进入高频迭代，再统一评估迁移 LFS（新增 filter 规则、迁移历史或在新克隆启用）；迁移前需通知所有协作者安装 LFS 并重新克隆。在此之前以独占锁 + 小步提交控制冲突。
 - **高冲突代码文件**：`game/scripts/main.gd`、`quality.gd`、`cabin_materials.gd`、`cabin_lighting.gd`、`player_controller.gd`、`hud.gd`、`audio_controller.gd`、`debug_tools.gd`、`game/project.godot`、`game/main.tscn`。同一时间尽量只由一条分支修改；确需多分支改动时先合并前序分支、rebase 后再提交，并在汇报中列明涉及文件。
 - **协作 Issue 跟进**：[Issue #1 协作权限申请：@Komorebi-GZM](https://github.com/liang-zhi-yi/Nautilus/issues/1) 当前为 **OPEN**（未指派）。维护者授权前保持本地提交；授权后在 Issue 回复确认，并按 [README.md](../README.md) 的 push + 向 `dev` 发起合并请求流程推进。权限或仓库其他问题统一用 Issue 跟踪，避免只在聊天中口头约定。
