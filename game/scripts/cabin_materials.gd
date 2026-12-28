@@ -29,9 +29,11 @@ const METAL_REFLECT_Z0:=.746
 const METAL_REFLECT_Z1:=2.235
 const METAL_REFLECT_X:=.72
 var radar_material:ShaderMaterial
+var glow_materials:Dictionary={}
 
 func apply(host:Node3D)->StandardMaterial3D:
     var cold:StandardMaterial3D
+    glow_materials.clear()
     var model=CABIN_SCENE.instantiate()
     host.add_child(model)
     for obj in model.get_children():
@@ -54,6 +56,7 @@ func apply(host:Node3D)->StandardMaterial3D:
                 a.emission_enabled=true
                 a.emission=Color(glow[0])
                 a.emission_energy_multiplier=glow[1]
+                glow_materials[tag]=a
                 if tag=="GlowCool":cold=a as StandardMaterial3D
             elif tag=="GaugeGlass":
                 var glass=ShaderMaterial.new()

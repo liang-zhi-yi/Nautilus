@@ -8,16 +8,18 @@
 
 | 分支 / 引用 | 提交 | 状态与内容 |
 |---|---|---|
-| `main` / `origin/dev` | `4792364` | 基线版本：B-03 场景、Godot 工程与 Blender 源文件。基线性能（Apple M2 / Metal 4.0 / Forward+ / 1600×900）：`bench` 23.85 FPS、`lowbench` 37.09 FPS、`tris` 408,062。 |
+| `main` / `origin/dev` | `d4b3f95` | 最新主线：合并 PR #2（B-03 压载排压玩法，`685e25f`）后的稳定基线；此前功能分支（refactor/input-hud/shaders-polish/docs/export/gameplay）均已随 PR 合入。 |
 | `feature/refactor-scenes` | `331130e` | `walk.gd` 拆分为 `game/scripts/` 模块、退出泄漏初版修复、`NAUT_SHOTS` 校验；待测试 Agent A/B 验收。注意：其 0.25 秒固定音频排空在并发或高负载下会偶发泄漏，已由 `feature/input-hud` 的“等待 2 次 AudioServer mix 周期”方案修复，合并时勿回退。 |
 | `feature/input-hud` | `c6414f2` | 15 个 `InputMap` 动作、运镜防误触、两段式 `Esc`、HUD（所有 preview/CLI 模式隐藏）、2 次 `AudioServer` mix 周期音频排空加固；单进程与 8 并发 `check` 均 0 泄漏。 |
 | `feature/shaders-polish` | `41fce51` | 清理死变量（`damp`/`fresnel`/`p`）、舷窗/雷达/甲板坐标 uniform 参数化、移除 `Radar` 上无效的 `grime` 绑定；`--fixed-fps 60` 截图 A/B 逐像素验证零视觉变化。 |
 | `feature/docs-roadmap` | `1abb2ac` | 更新 [README.md](../README.md)，新增本文档与 [ARCHITECTURE.md](ARCHITECTURE.md)。 |
 | `feature/perf-tuning` | `930d6f2` | 三档画质预设（默认 `ULTRA` 保持原视觉基线；`HIGH` 关 SSR + 全灯阴影；`LOW` 再关体积雾/TAA、目标宽度 960、关 DOF）、`P` 循环切换与 toast、`highbench` CLI、`verify()` 阴影恢复/切档断言；已完成本地提交，待测试 Agent 验收。 |
 | `feature/export-crossplatform` | `152d14f` | 新增 macOS / Linux 导出预设（官方模板、关闭 macOS 签名/公证）、`work/build.py` 跨平台字体回退（环境变量/候选路径/Blender 内置回退）、`NAUT_SHOTS` 普通文件清晰报错（`b567499`）；补充 Godot 4.7.2 ReflectionAtlas `7 Texture RIDs` 根因文档（`152d14f`）；待测试 Agent 验收。 |
-| `feature/gameplay-b03` | 本分支（基于 `152d14f`） | B-03 压载紧急排压玩法：`mission_state.gd` 纯状态机、9 个层 2 `Area3D` 交互热区 + 2.8m 相机射线、HUD 交互提示/压差与目标条/非阻断简报卡/完成态、程序化 WAV 交互音效与 2-mix 排空、`interact`(E)/`reset_mission`(R) 两个新动作（共 17 个）、`verify()` 完整主线/可选互动/可达性/`Esc` 简报优先断言；待测试 Agent 验收。 |
+| `feature/gameplay-b03` | `685e25f` | B-03 压载紧急排压玩法（已随 PR #2 合入 `main`/`d4b3f95`）：`mission_state.gd`、9 个层 2 `Area3D` 交互热区 + 2.8m 射线、HUD 提示/压差条/简报卡、程序化 WAV 交互音效、`interact`(E)/`reset_mission`(R)（共 17 动作）、完整 `verify()` 断言。 |
+| `feature/diegetic-feedback` | `64b8027` | 方向 A Slice 1（PR #4，保持冻结）：`Nautilus` audio bus + 统一 `M` 静音、4 个内存 WAV 层（stress/vent/purge/ping）、`diegetic_controller` 压力/雷达相位与 ping、`radar_phase`/`sonar_ping` 默认等价 uniform、`diegeticbench` CLI、verify 静默断言。 |
+| `feature/diegetic-slice2` | 本分支（基于 `64b8027`） | 方向 A Slice 2：`Glow*` 材质引用暴露（`glow_materials`）、`cabin_lighting` 压差/警报/脉冲编排（`set_diegetic_active`/`update_diegetic`/`reset_diegetic`，`L`/`red.png` 与 shadow 集合严格不变）、`diegetic_controller` alarm/purge 包络与 QA 小修（回绕当帧 `sonar_ping=1.0`、`reset` 清 `ping_count`）、verify 模拟 active 断言；`diegeticbench` 同时联动灯光。 |
 
-提交链：`4792364 → 331130e → c6414f2 → 41fce51 → 1abb2ac → 930d6f2 → b567499 → 152d14f → feature/gameplay-b03`。`ABLATION.md` 已完成；在测试 Agent 完成 `refactor-scenes` A/B 回归与各功能分支验收后，由协调者决定合入 `dev` 的顺序；每个功能分支从已验收的最新提交拉出，避免跨分支重复实现。
+提交链：`… → d4b3f95 (main, 含 PR #2) → 64b8027 (Slice 1) → feature/diegetic-slice2`。方向 A Slice 2 完成后，Slice 3 仅剩 `ocean`/`metal`/`film` shader 表面反馈与 Track C 接口预留；`diegeticbench` 在保持 HUD 与新音频层禁用的前提下激活灯光/雷达 diegetic 逻辑，用于配对 `bench` 验证性能红线（`tris==408062.0`，Δavgms ≤ +0.50 ms）。
 
 ## 后续阶段与模块归属
 

@@ -38,7 +38,10 @@ func _ready():
     debug_tools.setup(self,lighting,player,audio,reel,interactions)
     mission=MissionState.new()
     interactions.setup(self,self,player,mission,not cli_mode)
-    diegetic.setup(self,mission,materials,audio,not cli_mode or diegeticbench)
+    var diegetic_active=not cli_mode or diegeticbench
+    lighting.set_glow_materials(materials.glow_materials)
+    lighting.set_diegetic_active(diegetic_active)
+    diegetic.setup(self,mission,lighting,materials,audio,diegetic_active)
     hud.setup(self,not cli_mode)
     _refresh_mission_hud()
     if record:

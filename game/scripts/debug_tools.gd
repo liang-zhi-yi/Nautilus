@@ -72,6 +72,11 @@ func verify()->void:
         failures+=1
     if audio.layers_enabled or audio.stress_player!=null or audio.vent_player!=null or audio.purge_player!=null or audio.ping_player!=null or not audio._streams.is_empty():
         failures+=1
+    for glow_tag in ["GlowCool","GlowGreen","GlowHot","GlowBulb"]:
+        if not main.materials.glow_materials.has(glow_tag):
+            failures+=1
+    if lighting._diegetic_active or lighting.glow_green==null:
+        failures+=1
     for d in [Vector3.FORWARD,Vector3.BACK,Vector3.RIGHT,Vector3.LEFT]:
         player.pilot.position=Vector3(.0,.025,0.)
         var hit=player.pilot.move_and_collide(d*6.)
@@ -364,9 +369,11 @@ func verify()->void:
         var pings_before=main.diegetic.ping_count
         main.diegetic.radar_phase=TAU-.01
         var wrapped=main.diegetic.advance_phase(.02)
-        if not wrapped or main.diegetic.ping_count!=pings_before+1 or main.diegetic.sonar_ping<.95:
+        if not wrapped or main.diegetic.ping_count!=pings_before+1 or not is_equal_approx(main.diegetic.sonar_ping,1.0):
             failures+=1
         main.diegetic.reset()
+        if main.diegetic.ping_count!=0:
+            failures+=1
         if absf(main.diegetic.radar_phase)>.0001 or absf(main.diegetic.sonar_ping)>.0001:
             failures+=1
         if main.materials and main.materials.radar_material:
@@ -376,6 +383,87 @@ func verify()->void:
                 failures+=1
             if reset_ping==null or not is_equal_approx(float(reset_ping),0.0):
                 failures+=1
+    if not lighting.power:
+        lighting.switch_power()
+    var base_emergency=[]
+    for emergency_light in lighting.emergency:
+        base_emergency.append(emergency_light.light_energy)
+    var base_lower_red=[]
+    for lower_light in lighting.lower_red_lights:
+        base_lower_red.append(lower_light.light_energy)
+    var base_work=lighting.work_lamp.light_energy
+    var base_fill=lighting.fill_light.light_energy
+    var base_edge=lighting.edge_light.light_energy
+    var base_green=lighting.glow_green.emission_energy_multiplier
+    var base_cold=lighting.cold.emission_energy_multiplier
+    lighting.set_diegetic_active(true)
+    lighting.reset_diegetic()
+    lighting.update_diegetic(5.22,MissionState.Stage.INSPECT_LOG,1.0,0.0,0.1)
+    if not lighting._diegetic_active:
+        failures+=1
+    if lighting.emergency.is_empty() or lighting.emergency[0].light_energy<=base_emergency[0]:
+        failures+=1
+    if lighting.lower_red_lights.is_empty() or lighting.lower_red_lights[0].light_energy<=base_lower_red[0]:
+        failures+=1
+    if lighting.work_lamp.light_energy>=base_work:
+        failures+=1
+    if lighting.fill_light.light_energy>=base_fill or lighting.edge_light.light_energy>=base_edge:
+        failures+=1
+    if lighting.glow_green.emission_energy_multiplier>=base_green:
+        failures+=1
+    if lighting.cold.emission_energy_multiplier>=base_cold:
+        failures+=1
+    var sweep_phase_before=lighting._sweep_phase
+    lighting.sweep_step(0.1)
+    if not is_equal_approx(lighting._sweep_phase, sweep_phase_before + (0.65 + 0.32 * 1.0) * 0.1):
+        failures+=1
+    lighting.switch_power()
+    if lighting.power or lighting.cold==null or lighting.cold.emission_energy_multiplier!=0.0:
+        failures+=1
+    for quality_check in [Quality.QUALITY_HIGH,Quality.QUALITY_LOW,Quality.QUALITY_ULTRA]:
+        lighting.apply_quality(quality_check)
+        if lighting.managed_lights.size()!=32 or lighting.shadow_lights.size()!=2:
+            failures+=1
+        if quality_check==Quality.QUALITY_ULTRA:
+            if not shadow_state_matches(true):
+                failures+=1
+        elif not shadow_state_matches(false):
+            failures+=1
+    lighting.switch_power()
+    if not lighting.power:
+        failures+=1
+    lighting.update_diegetic(5.22,MissionState.Stage.COMPLETE,0.0,0.0,0.016)
+    for i in lighting.emergency.size():
+        if not is_equal_approx(lighting.emergency[i].light_energy,base_emergency[i]):
+            failures+=1
+    for i in lighting.lower_red_lights.size():
+        if not is_equal_approx(lighting.lower_red_lights[i].light_energy,base_lower_red[i]):
+            failures+=1
+    if not is_equal_approx(lighting.work_lamp.light_energy,base_work):
+        failures+=1
+    if not is_equal_approx(lighting.fill_light.light_energy,base_fill) or not is_equal_approx(lighting.edge_light.light_energy,base_edge):
+        failures+=1
+    if not is_equal_approx(lighting.glow_green.emission_energy_multiplier,base_green):
+        failures+=1
+    if not is_equal_approx(lighting.cold.emission_energy_multiplier,base_cold):
+        failures+=1
+    lighting.sweep_step(0.02)
+    for i in lighting.sweep_lights.size():
+        var sweep_q=lighting._sweep_phase+i*2.17
+        var sweep_base=(5.43 if i<2 else 2.46)*(.94+.132*sin(sweep_q)+.061*sin(3.1*sweep_q))
+        if not is_equal_approx(lighting.sweep_lights[i].light_energy,sweep_base):
+            failures+=1
+    lighting.set_diegetic_active(false)
+    if lighting._diegetic_active:
+        failures+=1
+    if not is_equal_approx(lighting.emergency[0].light_energy,base_emergency[0]) or not is_equal_approx(lighting.lower_red_lights[0].light_energy,base_lower_red[0]):
+        failures+=1
+    if not is_equal_approx(lighting.work_lamp.light_energy,base_work) or not is_equal_approx(lighting.fill_light.light_energy,base_fill) or not is_equal_approx(lighting.edge_light.light_energy,base_edge):
+        failures+=1
+    if not is_equal_approx(lighting.glow_green.emission_energy_multiplier,base_green) or not is_equal_approx(lighting.cold.emission_energy_multiplier,base_cold):
+        failures+=1
+    if not lighting.power:
+        failures+=1
     Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
     if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
         press_key(KEY_ESCAPE)
