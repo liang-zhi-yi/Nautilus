@@ -2,19 +2,38 @@ extends Node
 
 const FILM_SHADER=preload("res://film.gdshader")
 const Quality=preload("res://scripts/quality.gd")
+const LOWER_RED_BASE:=.245
+const WORK_LAMP_BASE:=.92
+const FILL_BASE:=.52
+const EDGE_BASE:=.79
+const GLOW_GREEN_BASE:=1.85
+const COLD_BASE_ON:=3.85
+const SWEEP_RATE_BASE:=.65
+const SWEEP_RATE_ALARM:=.32
 
 var env:=Environment.new()
 var lens:=CameraAttributesPractical.new()
 var lights:Array[OmniLight3D]=[]
 var emergency:Array[OmniLight3D]=[]
+var lower_red_lights:Array[OmniLight3D]=[]
 var sweep_lights:Array[SpotLight3D]=[]
 var managed_lights:Array[Light3D]=[]
 var shadow_lights:Array[Light3D]=[]
 var work_lamp:OmniLight3D
+var fill_light:OmniLight3D
+var edge_light:OmniLight3D
 var power:=true
 var cold:StandardMaterial3D
+var glow_green:StandardMaterial3D
 var scene_clock:=0.0
 var preset:=Quality.QUALITY_ULTRA
+var _diegetic_active:=false
+var _diegetic_clock:=0.0
+var _diegetic_alarm:=0.0
+var _diegetic_purge:=0.0
+var _emergency_base_energy:=.38
+var _cold_base_emission:=3.85
+var _sweep_phase:=0.0
 
 func setup(host:Node3D,cold_material:StandardMaterial3D)->void:
     cold=cold_material
@@ -57,7 +76,7 @@ func setup(host:Node3D,cold_material:StandardMaterial3D)->void:
     for z in [-3.11,0,3.11]:
         for x in [-1.31,1.31]:
             emergency.append(globe(host,Vector3(x,2.13,z),"ff5521",.38,1.53))
-            globe(host,Vector3(x,.21,z),"ff591c",.245,1.48)
+            lower_red_lights.append(globe(host,Vector3(x,.21,z),"ff591c",.245,1.48))
     for z in [-.746,-2.235,2.23]:
         var rim=globe(host,Vector3(1.64,1.66,z),"51cddd",.86,2.17)
         rim.light_specular=.013
@@ -93,12 +112,12 @@ func setup(host:Node3D,cold_material:StandardMaterial3D)->void:
     for z in [-3.1,3.1]:
         var a=globe(host,Vector3(1.01,.49,z),"ff622a",.41,2.28)
         a.light_specular=.29
-    var fill=globe(host,Vector3(-.16,1.1,-2.7),"94b2bd",.52,2.92)
-    fill.light_specular=.085
-    var edge=globe(host,Vector3(.85,1.99,-1.05),"81d5ee",.79,3.48)
-    edge.light_specular=.68
-    lights.append(fill)
-    lights.append(edge)
+    fill_light=globe(host,Vector3(-.16,1.1,-2.7),"94b2bd",FILL_BASE,2.92)
+    fill_light.light_specular=.085
+    edge_light=globe(host,Vector3(.85,1.99,-1.05),"81d5ee",EDGE_BASE,3.48)
+    edge_light.light_specular=.68
+    lights.append(fill_light)
+    lights.append(edge_light)
     probe.size=Vector3(4.65,3.32,9.1)
     probe.position=Vector3(0,1.5,0)
     probe.box_projection=true
@@ -138,17 +157,102 @@ func apply_quality(quality:int)->void:
     for l in managed_lights:
         l.shadow_enabled=cfg.shadows and l in shadow_lights
 
+func set_glow_materials(materials:Dictionary)->void:
+    glow_green=materials.get("GlowGreen") as StandardMaterial3D
+    if _diegetic_active:_apply_diegetic_values()
+
+func set_diegetic_active(flag:bool)->void:
+    if _diegetic_active==flag:return
+    _diegetic_active=flag
+    if _diegetic_active:
+        _diegetic_clock=0.0
+        _diegetic_alarm=0.0
+        _diegetic_purge=0.0
+        _sweep_phase=scene_clock*SWEEP_RATE_BASE
+        _apply_diegetic_values()
+    else:
+        _diegetic_clock=0.0
+        _diegetic_alarm=0.0
+        _diegetic_purge=0.0
+        _sweep_phase=scene_clock*SWEEP_RATE_BASE
+        _apply_base_values()
+
+func reset_diegetic()->void:
+    _diegetic_clock=0.0
+    _diegetic_alarm=0.0
+    _diegetic_purge=0.0
+    _sweep_phase=scene_clock*SWEEP_RATE_BASE
+    if _diegetic_active:
+        _apply_diegetic_values()
+    else:
+        _apply_base_values()
+
+func update_diegetic(pressure_mpa:float,stage:int,alarm_level:float,purge_pulse:float,dt:float)->void:
+    _diegetic_alarm=clampf(alarm_level,0.0,1.0)
+    _diegetic_purge=clampf(purge_pulse,0.0,1.0)
+    if not _diegetic_active:return
+    _diegetic_clock+=dt
+    _apply_diegetic_values()
+
+func _apply_base_values()->void:
+    _emergency_base_energy=.38 if power else 1.22
+    _cold_base_emission=COLD_BASE_ON if power else 0.0
+    for a in emergency:a.light_energy=_emergency_base_energy
+    for a in lower_red_lights:a.light_energy=LOWER_RED_BASE
+    if work_lamp:work_lamp.light_energy=WORK_LAMP_BASE
+    if fill_light:fill_light.light_energy=FILL_BASE
+    if edge_light:edge_light.light_energy=EDGE_BASE
+    if glow_green:glow_green.emission_energy_multiplier=GLOW_GREEN_BASE
+    if cold:cold.emission_energy_multiplier=_cold_base_emission
+    for i in sweep_lights.size():
+        var q=scene_clock*SWEEP_RATE_BASE+i*2.17
+        sweep_lights[i].light_energy=(5.43 if i<2 else 2.46)*(.94+.132*sin(q)+.061*sin(3.1*q))
+
+func _apply_diegetic_values()->void:
+    var t=_diegetic_clock
+    var alarm=_diegetic_alarm
+    var purge=_diegetic_purge
+    var emergency_factor=1.0+0.09*alarm*sin(TAU*0.55*t)
+    for a in emergency:
+        a.light_energy=_emergency_base_energy*emergency_factor
+    var lower_factor=1.0+0.05*alarm*sin(TAU*0.55*t+0.9)
+    for a in lower_red_lights:
+        a.light_energy=LOWER_RED_BASE*lower_factor
+    if work_lamp:
+        var work_factor=1.0-alarm*0.035*(0.5+0.5*sin(t*9.3))*(0.6+0.4*sin(t*3.1+1.2))
+        work_lamp.light_energy=WORK_LAMP_BASE*work_factor
+    var front_factor=1.0-0.06*alarm+0.04*purge
+    if fill_light:fill_light.light_energy=FILL_BASE*(front_factor if power else 1.0)
+    if edge_light:edge_light.light_energy=EDGE_BASE*(front_factor if power else 1.0)
+    if glow_green:
+        glow_green.emission_energy_multiplier=GLOW_GREEN_BASE*(1.0-0.16*alarm+0.05*purge)
+    if cold:
+        cold.emission_energy_multiplier=_cold_base_emission*(1.0-0.03*alarm)
+
 func switch_power()->void:
     power=not power
+    _emergency_base_energy=.38 if power else 1.22
+    _cold_base_emission=COLD_BASE_ON if power else 0.0
     for a in lights:a.visible=power
-    for a in emergency:a.light_energy=.38 if power else 1.22
     if cold:
-        cold.emission_energy_multiplier=3.85 if power else 0
         cold.albedo_color=Color("c4e7ef") if power else Color("28313a")
     env.ambient_light_energy=.079 if power else .054
+    if _diegetic_active:
+        _apply_diegetic_values()
+    else:
+        for a in emergency:a.light_energy=_emergency_base_energy
+        if cold:cold.emission_energy_multiplier=_cold_base_emission
 
 func sweep_step(dt:float)->void:
     scene_clock+=dt
+    if not _diegetic_active:
+        _sweep_phase=scene_clock*SWEEP_RATE_BASE
+        for i in sweep_lights.size():
+            var q=scene_clock*.65+i*2.17
+            sweep_lights[i].light_energy=(5.43 if i<2 else 2.46)*(.94+.132*sin(q)+.061*sin(3.1*q))
+        return
+    _sweep_phase+=(SWEEP_RATE_BASE+SWEEP_RATE_ALARM*_diegetic_alarm)*dt
     for i in sweep_lights.size():
-        var q=scene_clock*.65+i*2.17
-        sweep_lights[i].light_energy=(5.43 if i<2 else 2.46)*(.94+.132*sin(q)+.061*sin(3.1*q))
+        var q=_sweep_phase+i*2.17
+        var base=(5.43 if i<2 else 2.46)*(.94+.132*sin(q)+.061*sin(3.1*q))
+        sweep_lights[i].light_energy=base*(1.0+0.04*_diegetic_alarm*sin(q*2.3+i))

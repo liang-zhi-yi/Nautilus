@@ -27,15 +27,16 @@ Ballast (Node3D, game/scripts/main.gd)
 |---|---|
 | [main.gd](../game/scripts/main.gd) | 入口与编排：持有各模块引用，决定初始化顺序与 CLI 模式分发；维护 `preview`/`record`/`cli_mode`、`mission`、`briefing_open` 状态；负责 `InputMap` 输入分发、两段式 `Esc`（简报卡优先）、`E` 交互与 `R` 重置、全屏切换、鼠标捕获切换、统一退出 `quit_game()`（先 `interactions.shutdown()` 再 `audio.shutdown()`）与窗口关闭接管。 |
 | [quality.gd](../game/scripts/quality.gd) | 三档画质预设集中配置：`QUALITY_ULTRA`/`QUALITY_HIGH`/`QUALITY_LOW` 枚举、循环顺序 `ORDER`、预设名 `NAME`、HUD 文案 `LABEL` 与 `CONFIG`（SSR/体积雾/TAA/灯阴影/3D 目标宽度/DOF）。 |
+| [diegetic_controller.gd](../game/scripts/diegetic_controller.gd) | 方向 A 声光编排逻辑：压力归一化平滑、`alarm_level` 上升 2.5/s、下降 0.6/s（`<0.001` 且目标为 0 时 snap 到 0）、`purge_pulse`（V-05 触发后按 `dt/2.0` 衰减）、CPU `radar_phase` 回绕 ping、`sonar_ping` 衰减、`ping_count`；驱动 `lighting.update_diegetic()`/`audio.set_pressure_stress()`/`play_vent()`/`play_purge()`/`play_sonar_ping()` 与 `radar_material` 脏写入；CLI 下 `active=false` 且冻结默认 uniform。 |
 | [mission_state.gd](../game/scripts/mission_state.gd) | B-03 压载紧急排压纯状态机（`RefCounted`，不依赖 3D/UI）：初始压差 5.22 MPa、安全上限 4.20 MPa、7 个阶段、各阀/日志/SYS/舱门标志；`interact(id)` 返回 `{ok,message,sfx,briefing_title,briefing_body,changed}`，`reset()` 重置全部状态与压差；含可选互动与误操作规程提示。 |
 | [interactable.gd](../game/scripts/interactable.gd) | 可复用 `Area3D` 交互热区：`collision_layer=2`（bit 2，独立交互层）、`collision_mask=0`，`monitoring=false`、`monitorable=true`，带 `SphereShape3D` 半径与 `interact_id`/`display_name`；不参与第 1 层玩家移动/碰撞。 |
 | [interaction_controller.gd](../game/scripts/interaction_controller.gd) | 集中注册 9 个交互点（`SPOTS`/`interactables`）；从 `player.cam` 向 -Z 发最大 2.8m 射线（`collision_mask=2`、`collide_with_areas=true`、`collide_with_bodies=false`），仅在命中 ID 或 prompt 变化时通知 HUD；提供 `interact_focused()`/`refresh_prompt()`/`clear_focus()`；正常游玩时用内存生成的程序化 `AudioStreamWAV` 反馈音效，`shutdown()` 停播清流并清空缓存。 |
-| [cabin_materials.gd](../game/scripts/cabin_materials.gd) | 实例化 `cabin.glb` 并挂到根节点；遍历 `MeshInstance3D` 各表面，按材质名分组覆写（`Glow*` 查表与自发光、`GaugeGlass`、`Radar`、`Ocean`、metal），绑定 Shader uniform；返回 `GlowCool` 材质供照明切换使用；顶部集中声明模型锚点常量。 |
-| [cabin_lighting.gd](../game/scripts/cabin_lighting.gd) | 创建 `Environment`、`CameraAttributesPractical`（lens）、全部 `OmniLight3D`/`SpotLight3D`、全屏 Film `ColorRect`、`ReflectionProbe`；提供 `switch_power()`（`L` 键）、`sweep_step(dt)` 扫灯动画，以及 `register_light()`/`apply_quality()`（按预设切换 SSR/体积雾与阴影，仅恢复原始阴影灯集合）。 |
+| [cabin_materials.gd](../game/scripts/cabin_materials.gd) | 实例化 `cabin.glb` 并挂到根节点；遍历 `MeshInstance3D` 各表面，按材质名分组覆写（`Glow*` 查表与自发光、`GaugeGlass`、`Radar`、`Ocean`、metal），绑定 Shader uniform；返回 `GlowCool` 材质供照明切换使用；暴露 `radar_material` 与 `glow_materials`（`GlowCool`/`GlowGreen`/`GlowHot`/`GlowBulb` 引用）供 diegetic 编排使用；顶部集中声明模型锚点常量。 |
+| [cabin_lighting.gd](../game/scripts/cabin_lighting.gd) | 创建 `Environment`、`CameraAttributesPractical`（lens）、全部 `OmniLight3D`/`SpotLight3D`、全屏 Film `ColorRect`、`ReflectionProbe`；提供 `switch_power()`（`L` 键，基础状态与最终写入分离，覆盖面/能量/可见性保持原语义）、`sweep_step(dt)`、`register_light()`/`apply_quality()`（按预设切换 SSR/体积雾与阴影，仅恢复原始阴影灯集合），以及 `set_glow_materials()`/`set_diegetic_active()`/`update_diegetic()`/`reset_diegetic()`（压差编排；不写 `visible`/`shadow_enabled`/SSR/VF/ambient）。 |
 | [cabin_collisions.gd](../game/scripts/cabin_collisions.gd) | 创建舱体、地板/天花板、侧壁与工作台/控制台的静态 `StaticBody3D` + `BoxShape3D` 碰撞盒（`block()`）。 |
 | [player_controller.gd](../game/scripts/player_controller.gd) | 创建 `CharacterBody3D` 胶囊玩家、`Camera3D`、手电 `SpotLight3D`；处理鼠标视角、WASD/Shift 移动（`InputMap` 动作）、右键近看（DOF 与 FOV）；`apply_quality()` 切换 TAA、3D 目标宽度与 DOF，`apply_resolution()` 按当前预设计算缩放；`low` 为 `preset == QUALITY_LOW` 的只读属性。 |
 | [camera_reel.gd](../game/scripts/camera_reel.gd) | 20 秒运镜：`start()`/`end()`/`step(dt)`/`compose()`/`dolly()`；保存并恢复相机、FOV、手电、照明状态与 lens DOF；`record`（`reel` 参数）模式下结束时调用 `main.quit_game()`。 |
-| [audio_controller.gd](../game/scripts/audio_controller.gd) | 继承 `AudioStreamPlayer`；加载并循环播放 `hull.ogg`、0.9 秒淡入、`toggle_mute()`（`stream_paused`）、`shutdown()`（停播清空并等待 2 次音频 mix 周期）。 |
+| [audio_controller.gd](../game/scripts/audio_controller.gd) | 继承 `AudioStreamPlayer`；运行时幂等创建 `Nautilus` bus（send `Master`），hull/交互 SFX/4 个 diegetic 层均路由至该 bus；`M` 同步切 `AudioServer.set_bus_mute` 与 `stream_paused`（`muted`）；仅 `enable_layers=true` 时在内存生成 16kHz/16-bit/mono 4 层（stress 3.2s 循环 102,400B、vent 1.2s 38,400B、purge 2.0s 64,000B、ping 0.7s 22,400B，合计 227,200B）；`set_pressure_stress()` 映射 −34→−14 dB / pitch .92→1.06；`shutdown()` 停止全部播放器、清 stream/缓存、复位 bus mute 后等待 2 次音频 mix 周期。 |
 | [debug_tools.gd](../game/scripts/debug_tools.gd) | CLI 自测与调试：`verify()`、`shots()`、`benchmark()`，以及 `dispatch()`/`press_key()` 输入模拟辅助；`verify()` 全程只输出 4 行 `check ...` 与 `checks failed <n>`，其余断言（含三档画质与阴影恢复、17 个 InputMap 动作、9 个交互点/可达性、完整排压状态机、可选互动、Esc/E 简报优先级、运镜忽略 E/R、HUD/交互音频在 CLI 禁用）静默计数；`benchmark()` 在原有 `BENCH ...` 行前输出 `PRESET <NAME>` 行；`shots()` 按序校验 `NAUT_SHOTS`（空值 / 普通文件 / 目录创建失败均打印清晰错误并 `quit_game(1)`，普通文件在创建目录前拦截，不输出误导性的 `(error 0)`，已存在目录直接复用，不存在则递归创建）。 |
 | [hud.gd](../game/scripts/hud.gd) | `CanvasLayer` HUD：中心准星（指向交互点时放大高亮）、准星下交互提示、右上角压差/当前目标状态条、右侧非阻断简报卡、左下操作提示条、顶部短时 toast；仅正常游玩启用，所有 CLI/preview 模式禁用；系统字体回退。 |
 
@@ -50,20 +51,21 @@ Ballast (Node3D, game/scripts/main.gd)
 5. `player.setup(self, lighting.env, lighting.lens)`：玩家胶囊、相机、手电、分辨率监听。
 6. `lighting.register_light(player.lamp)` 将手电登记进灯光管理（原始阴影灯集合），随后 `apply_quality(QUALITY_ULTRA)` 应用默认画质（与基线状态完全一致）。
 7. `reel.setup(self, player.cam, lighting.lens, lighting, player, record)`：运镜引用与 `record` 标记。
-8. `audio.setup()`：加载 `hull.ogg`、循环播放、0.9 秒淡入到 -2.5 dB。
+8. `audio.setup(not cli_mode)`：创建/复用 `Nautilus` bus，加载 `hull.ogg`、循环播放、0.9 秒淡入到 -2.5 dB；仅非 CLI 模式生成 4 个内存音频层（CLI 不创建新播放器/WAV）。
 9. `debug_tools.setup(self, lighting, player, audio, reel, interactions)`。
 10. `mission = MissionState.new()`，随后 `interactions.setup(self, self, player, mission, not cli_mode)`：注册 9 个 `Area3D` 交互热区；仅非 CLI 模式创建交互音效播放器与 5 段内存 WAV。
-11. `hud.setup(self, not cli_mode)`：`cli_mode` 为真时不构建 UI、不可见且关闭处理；随后 `_refresh_mission_hud()` 写入初始压差与目标（CLI 下 HUD 方法为空操作）。
-12. 模式分发（优先级从高到低）：`reel` → `check` → `bench`/`highbench`/`lowbench`（分别应用 ULTRA/HIGH/LOW 预设）→ `shots` → 正常游玩（设置鼠标捕获、`hud.sync_state()` 并刷新任务 HUD）。
+11. `lighting.set_glow_materials(materials.glow_materials)`、`lighting.set_diegetic_active(not cli_mode or diegeticbench)`，随后 `diegetic.setup(self, mission, lighting, materials, audio, active)`：初始化压力平滑/警报/脉冲/雷达相位并绑定灯光与音频。`cli_mode`（check/shots/bench/highbench/lowbench/reel）下灯光 `_diegetic_active=false`，能量与基线逐值一致。
+12. `hud.setup(self, not cli_mode)`：`cli_mode` 为真时不构建 UI、不可见且关闭处理；随后 `_refresh_mission_hud()` 写入初始压差与目标（CLI 下 HUD 方法为空操作）。
+13. 模式分发（优先级从高到低）：`reel` → `check` → `bench`/`highbench`/`lowbench`/`diegeticbench`（分别应用 ULTRA/HIGH/LOW/ULTRA 预设；`diegeticbench` 启用 diegetic 逻辑但仍禁用 HUD 与新音频层）→ `shots` → 正常游玩（设置鼠标捕获、`hud.sync_state()` 并刷新任务 HUD）。
 
 每帧：
 
-- `_process(dt)`：`lighting.sweep_step(dt)`，随后 `reel.step(dt)`。
+- `_process(dt)`：`lighting.sweep_step(dt)`，随后 `reel.step(dt)`；`Diegetic` 节点独立 `_process(dt)` 在 active 时驱动压力平滑、警报/脉冲、灯光编排、雷达相位/ping 与音频更新。
 - `_physics_process(dt)`：`preview` 或 `reel.touring` 为真时直接返回，否则 `player.physics_step(dt)`。
 
 状态变量：
 
-- `cli_mode`：用户参数包含 `shots`/`check`/`bench`/`highbench`/`lowbench`/`reel` 任一 → 禁用 HUD，进入预览/工具流程。
+- `cli_mode`：用户参数包含 `shots`/`check`/`bench`/`highbench`/`lowbench`/`reel`/`diegeticbench` 任一 → 禁用 HUD，进入预览/工具流程；`diegeticbench` 例外地激活 diegetic 逻辑（灯光/雷达）但保持 HUD 与新音频层禁用。
 - `preview`：初始等于参数含 `shots`；各 CLI 模式分支中置为 `true`，用于在输入与物理层屏蔽玩家操作。
 - `record`：参数含 `reel`。
 
@@ -182,9 +184,24 @@ Ballast (Node3D, game/scripts/main.gd)
 - **verify 断言**：`P` 键连续 3 次后必须回到 `ULTRA`；分别断言 HIGH/LOW/ULTRA 的 SSR/VF/TAA/`scaling_3d_scale`/DOF/`low` 状态；断言 `managed_lights.size() == 32`、`shadow_lights.size() == 2` 且含手电，并逐灯比对 `shadow_enabled`（ULTRA 仅 2 盏开、其他两档全关），防止阴影被误全开。`verify()` 的 stdout 行格式保持不变。
 - **基准输出**：`benchmark()` 在原有 `BENCH (<宽>, <高>) avgFPS <v> p95ms <v> tris <v>` 行之前新增独立一行 `PRESET <NAME>`，不改变原行格式；三档 CLI 均不带前导 `--`（`bench`/`highbench`/`lowbench`）。
 
+## Diegetic 声光反馈（方向 A Slice 1/2）
+
+- **统一音频总线与静音**：`audio_controller` 创建 `Nautilus` bus（send `Master`）；`hull.ogg`、交互 5 段 SFX、4 个 diegetic 层全部路由其中。`M` 同时切 `AudioServer.set_bus_mute(bus_idx, muted)` 与 `stream_paused=muted`（并暴露 `muted`），HUD toast/verify 旧断言继续兼容；`shutdown()` 停止全部播放器、清 stream/缓存、复位 bus mute，再等待 2 次 mix 周期。4 个内存层（stress/vent/purge/ping）仅在 `enable_layers=true`（非 CLI）生成，总 227,200 B；`shutdown` 实测正常模式满载急退 3/3 0 泄漏，CLI 8 并发 16/16 0 泄漏。
+- **雷达相位同步**：`radar.gdshader` 新增 `radar_phase=-1.0`（<0 走旧 `TIME*1.22`，>=0 用 CPU 绝对相位）与 `sonar_ping=0.0`（>0 才叠加扫线/扩散环）；`diegetic_controller` 以 `fposmod(phase+1.22*dt, TAU)` 累积，回绕当帧 `ping_count++`、`sonar_ping=1.0`、`audio.play_sonar_ping()`，之后按 `dt/0.65` 衰减；CLI 下冻结默认值且不写动态 uniform。
+- **灯光与 Glow 编排**：`diegetic_controller` 计算 `pressure_norm`（3.68→0、5.22→1）、`alarm_target=clamp((pressure-4.20)/(5.22-4.20),0,1)`（上升 2.5/s、下降 0.6/s，<0.001 且目标为 0 时 snap 0）、`purge_pulse`（V-05 `changed=true` 置 1.0，按 `dt/2.0` 衰减）。`lighting.update_diegetic(pressure,stage,alarm,purge,dt)` 只调整以下倍率（不新建灯、不改数量、不改 `visible`/`shadow_enabled`/SSR/VF/ambient）：
+  - `emergency`：`base(0.38/1.22) * (1 + 0.09*alarm*sin(TAU*0.55*t))`
+  - `lower_red_lights`（R1–R6，base 0.245）：`1 + 0.05*alarm*sin(TAU*0.55*t+0.9)`
+  - `sweep_lights`：active 时连续相位 `_sweep_phase += (0.65+0.32*alarm)*dt`，能量原公式 `* (1 + 0.04*alarm*sin(q*2.3+i))`；inactive 时逐项保持原 `q=scene_clock*0.65+i*2.17` 公式
+  - `work_lamp`：`0.92 * (1 - alarm*0.035*(0.5+0.5*sin(t*9.3))*(0.6+0.4*sin(t*3.1+1.2)))`
+  - `fill`/`edge`：仅 `power==true` 时 `base(0.52/0.79) * (1 - 0.06*alarm + 0.04*purge)`
+  - `GlowGreen`：`1.85 * (1 - 0.16*alarm + 0.05*purge)`
+  - `GlowCool`（`cold`）：`base_emission(3.85 if power else 0) * (1 - 0.03*alarm)`；`L` 关灯时 base=0 绝不误亮，albedo 仅由 `switch_power` 控制
+- **基线约束**：`switch_power()` 拆分为更新 base 状态 + 写入最终值；`_diegetic_active==false`（CLI/preview）时与原实现逐值一致，确保 `L` 覆盖面和 `shots/red.png` 零回归；active 时在最新 base 上乘倍率（警报中按 L 不闪断）。`alarm=0` 且 `purge=0` 时所有受调灯光/材质精确回到 1.0 倍率（基线值），无浮点残留；`apply_quality(HIGH/LOW/ULTRA)` 仅经原路径管理 SSR/VF/shadow，`managed_lights==32`、`shadow_lights==2` 不变。`diegeticbench`（无横线 CLI）在 ULTRA benchmark 中激活 diegetic 灯光/雷达逻辑，但仍禁用 HUD 与新音频层，`PRESET`+`BENCH` 格式不变。
+- **验收断言**：`verify()` 静默覆盖 `Nautilus` bus/静音、`radar_material` 默认与回绕 `sonar_ping==1.0`/`reset` 清零 `ping_count`、`glow_materials` 四标签齐全、CLI `lighting._diegetic_active==false`、模拟 active 下 alarm=1 各方向偏移、alarm=0/purge=0 精确回归、`L` 关灯 `cold==0` 且三档 shadow 集合仍仅 2 盏，测毕恢复基线。
+
 ## HUD（hud.gd）
 
-- `setup(main, not cli_mode)`：`enabled == false` 时仅设置 `visible = false`、`set_process(false)` 并直接返回，不创建任何 UI 节点；因此 `check`/`shots`/`bench`/`highbench`/`lowbench`/`reel` 不会出现 HUD，也不会污染截图或压测。
+- `setup(main, not cli_mode)`：`enabled == false` 时仅设置 `visible = false`、`set_process(false)` 并直接返回，不创建任何 UI 节点；因此 `check`/`shots`/`bench`/`highbench`/`lowbench`/`reel`/`diegeticbench` 不会出现 HUD，也不会污染截图或压测。
 - 正常游玩时构建：
   - 中心准星点（4×4 半透明，指向交互点时 6×6 高亮；仅在鼠标捕获且非运镜时可见）；
   - 准星下方交互提示胶囊（仅在命中交互点、鼠标捕获、非运镜且无简报卡时可见）；
