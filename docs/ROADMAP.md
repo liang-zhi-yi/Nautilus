@@ -17,9 +17,10 @@
 | `feature/export-crossplatform` | `152d14f` | 新增 macOS / Linux 导出预设（官方模板、关闭 macOS 签名/公证）、`work/build.py` 跨平台字体回退（环境变量/候选路径/Blender 内置回退）、`NAUT_SHOTS` 普通文件清晰报错（`b567499`）；补充 Godot 4.7.2 ReflectionAtlas `7 Texture RIDs` 根因文档（`152d14f`）；待测试 Agent 验收。 |
 | `feature/gameplay-b03` | `685e25f` | B-03 压载紧急排压玩法（已随 PR #2 合入 `main`/`d4b3f95`）：`mission_state.gd`、9 个层 2 `Area3D` 交互热区 + 2.8m 射线、HUD 提示/压差条/简报卡、程序化 WAV 交互音效、`interact`(E)/`reset_mission`(R)（共 17 动作）、完整 `verify()` 断言。 |
 | `feature/diegetic-feedback` | `64b8027` | 方向 A Slice 1（PR #4，保持冻结）：`Nautilus` audio bus + 统一 `M` 静音、4 个内存 WAV 层（stress/vent/purge/ping）、`diegetic_controller` 压力/雷达相位与 ping、`radar_phase`/`sonar_ping` 默认等价 uniform、`diegeticbench` CLI、verify 静默断言。 |
-| `feature/diegetic-slice2` | 本分支（基于 `64b8027`） | 方向 A Slice 2：`Glow*` 材质引用暴露（`glow_materials`）、`cabin_lighting` 压差/警报/脉冲编排（`set_diegetic_active`/`update_diegetic`/`reset_diegetic`，`L`/`red.png` 与 shadow 集合严格不变）、`diegetic_controller` alarm/purge 包络与 QA 小修（回绕当帧 `sonar_ping=1.0`、`reset` 清 `ping_count`）、verify 模拟 active 断言；`diegeticbench` 同时联动灯光。 |
+| `feature/diegetic-slice2` | `70992a4` | 方向 A Slice 2（PR #5 已通过验收）：`Glow*` 材质引用暴露、`cabin_lighting` 压差/警报/脉冲编排、`diegetic_controller` alarm/purge 包络与 QA 小修、verify 模拟 active 断言；`diegeticbench` 同时联动灯光。 |
+| `feature/diegetic-slice3` | 本分支（基于 `70992a4`） | 方向 A 收官 Slice 3：`ocean` `purge_turbulence`、`metal` `deck_alarm`、`film` `alarm_vignette` 默认 `0.0` 等价联动（由 `vent_pulse`/`purge_pulse`/`alarm_level` 经脏值阈值驱动）；方向 C 预留 `interacted`/`mission_reset` 信号、`interactable_visuals` 空注册表与公开状态字段；README/ARCH/ROADMAP 记录三切片与 `Valve_*_Wheel`/`SysBulb_*` 命名约定。 |
 
-提交链：`… → d4b3f95 (main, 含 PR #2) → 64b8027 (Slice 1) → feature/diegetic-slice2`。方向 A Slice 2 完成后，Slice 3 仅剩 `ocean`/`metal`/`film` shader 表面反馈与 Track C 接口预留；`diegeticbench` 在保持 HUD 与新音频层禁用的前提下激活灯光/雷达 diegetic 逻辑，用于配对 `bench` 验证性能红线（`tris==408062.0`，Δavgms ≤ +0.50 ms）。
+提交链：`… → d4b3f95 (main, 含 PR #2) → 64b8027 (Slice 1) → 70992a4 (Slice 2) → feature/diegetic-slice3`。方向 A 三个切片（声场/静音/雷达同步、灯光/`Glow*`、Shader 表面联动）至此完整；`diegeticbench` 在保持 HUD 与新音频层禁用的前提下激活完整 Slice 1+2+3 逻辑，用于配对 `bench` 验证性能红线（`tris==408062.0`，Δavgms ≤ +0.50 ms）。
 
 ## 后续阶段与模块归属
 
@@ -50,11 +51,17 @@
 - **实测**：`check`/`--verbose` 0 失败 0 泄漏；8 并发 `check` 两轮 16/16 通过；`shots` 7 图与默认 ULTRA 基线 fixed-fps A/B 噪声级一致（max 像素差 1）、无 HUD；`bench` `tris == 408062.0`；正常模式播完交互音效立即退出 3/3 0 泄漏；GUI 探针截图确认提示条、压差条、简报卡、安全色与完成态布局正常。
 - **后续玩法扩展**：更多可交互设备与多任务状态机（可复用 `mission_state.gd` 模式）、音频分层环境音/交互音效/语音、HUD 任务面板与本地化字体；涉及 `mission_state.gd`/`interaction_controller.gd`/`hud.gd`/`main.gd` 的分支需避免并行修改同一状态机文件。
 
-### 4. 后续改进候选（未排期）
+### 4. 方向 A（Diegetic Immersion，已实现 Slice 1–3）与方向 C 预留
+
+- **范围与默认冻结**：Slice 1 统一 `Nautilus` audio bus / `M` 静音 / 4 个内存 WAV 层 / 雷达 `radar_phase`+`sonar_ping` 同步；Slice 2 全舱灯光与 `Glow*` 压差/警报/purge 编排（`L` 覆盖与 `shots/red.png` 基线严格不变）；Slice 3 `ocean.purge_turbulence`、`metal.deck_alarm`、`film.alarm_vignette` 三个默认 `0.0` 的严格等价 uniform（`0.0` 整段跳过、零新纹理采样）。CLI/`preview` 下 `diegetic` 冻结不写动态 uniform；`diegeticbench` 启用完整 Slice 1+2+3 逻辑但禁用 HUD 与新音频层，`PRESET`+`BENCH` 格式不变。
+- **方向 C 接口（未来 Blender 拆件）**：`interaction_controller.interacted(spot_id, changed)` 信号、`interactable_visuals: Dictionary = {}` 空注册表；`diegetic_controller.mission_reset()` 信号及公开可读字段 `alarm_level`/`pressure_norm`/`vent_pulse`/`purge_pulse`/`purge_turbulence`/`deck_alarm`/`alarm_vignette`/`radar_phase`/`sonar_ping`。拆件网格约定 `Valve_V03_Wheel`/`Valve_V04_Wheel`/`Valve_V05_Wheel`/`Hatch_B03_Wheel`、`SysBulb_Green`/`SysBulb_Amber`/`SysBulb_Red`；既有 9 个交互点 ID/坐标/层 2 `Area3D`/射线层与 `Glow*`/`Radar`/`Ocean`/`Metal`/`GaugeGlass` 材质 tag 保持不变，避免返工。
+- **验收边界**：`check`/并发/退出泄漏、CLI fixed-fps `shots` 7 图（含 `red.png`/`port.png`）零回归、`bench` vs `diegeticbench` `tris==408062.0` 与配对 Δavgms 红线，以及正常模式 GUI 探针（灯光/海面/甲板/暗角/信号/急退 0 泄漏）均需通过；详见 [ARCHITECTURE.md](ARCHITECTURE.md) Diegetic 章节。
+
+### 5. 后续改进候选（未排期）
 
 - 照明系统完善：`L` 键当前只切换部分灯组（见 [ARCHITECTURE.md](ARCHITECTURE.md) 已知限制），后续扩展为全灯组联动。
 - HUD/本地化：内置 CJK 字体或中英文切换，避免依赖系统字体。
-- 音频：分层环境音与交互反馈。
+- 音频：分层环境音与交互反馈（已由方向 A 实现 `Nautilus` bus + 4 个内存音频层 + 统一静音；后续可扩展语音、更多环境层或 Blender 拆件音效挂点）。
 - GUI 退出 `7 RIDs of type "Texture"` 告警：已由测试 Agent 只读二分定位为 Godot 4.7.2 引擎级 `ReflectionProbe` / `ReflectionAtlas` 退出清理缺失（RD 后端 `LightStorage::_reflection_atlas_clear()` 泄漏 6 个 cubemap `color_views` + 1 个 `color_buffer` = 7 个 Texture RID；Metal/Vulkan 复现、OpenGL3 Compatibility 不复现；仅退出 WARNING、退出码 0、不影响运行且不累计，详见 [ARCHITECTURE.md](ARCHITECTURE.md) 已知限制）。上游见 Godot issue [#122498](https://github.com/godotengine/godot/issues/122498) 与 PR [#124743](https://github.com/godotengine/godot/pull/124743)（目标 Godot 4.8）；项目侧不做 hack（不删 `ReflectionProbe`、不改 `UPDATE_ALWAYS`），待升级 Godot 4.8+ 自然消除。
 
 ## 多成员协作 / Worktree 分支规则

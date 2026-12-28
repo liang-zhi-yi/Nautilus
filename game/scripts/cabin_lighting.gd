@@ -25,6 +25,7 @@ var edge_light:OmniLight3D
 var power:=true
 var cold:StandardMaterial3D
 var glow_green:StandardMaterial3D
+var film_material:ShaderMaterial
 var scene_clock:=0.0
 var preset:=Quality.QUALITY_ULTRA
 var _diegetic_active:=false
@@ -106,6 +107,8 @@ func setup(host:Node3D,cold_material:StandardMaterial3D)->void:
     fx.mouse_filter=Control.MOUSE_FILTER_IGNORE
     var layer=ShaderMaterial.new()
     layer.shader=FILM_SHADER
+    layer.set_shader_parameter("alarm_vignette",0.0)
+    film_material=layer
     fx.material=layer
     host.add_child(fx)
     var probe=ReflectionProbe.new()

@@ -11,6 +11,7 @@ uniform bool stripe;
 uniform float porthole_reflect_z0 = .746;
 uniform float porthole_reflect_z1 = 2.235;
 uniform float porthole_reflect_x = .72;
+uniform float deck_alarm = 0.0;
 varying vec3 wp;
 varying float flank;
 void vertex(){
@@ -55,5 +56,10 @@ void fragment(){
     }
     float ripples=sin(q.y*13.+q.x*12.+sin(q.y*18.-TIME*.5)+TIME*.5);
     EMISSION=vec3(.006,.125,.148)*cyan*(.33+.77*wet)*(.83+.17*ripples);
+    if(deck_alarm>0.0){
+       float pulse=.5+.5*sin(TIME*3.45);
+       CLEARCOAT=min(1.0,CLEARCOAT+deck_alarm*.06*pulse);
+       EMISSION*=1.0+deck_alarm*.10*pulse;
+    }
  }
 }

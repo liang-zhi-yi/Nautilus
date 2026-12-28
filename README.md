@@ -15,7 +15,7 @@
 - `L` 切换照明，`F` 开关手电，`M` 静音，`P` 循环切换三档画质（`极致（默认）` → `高` → `性能（低分辨率）`，默认为原视觉基线），`F11` 全屏，`Tab` 释放鼠标。
 - `E` 与准星指向的交互点互动（压载日志、阀门、配电箱、舱门等）；`R` 在完成排压演练后重置全部状态与压差。
 - `Esc` 为两段式“返回或退出”：简报卡打开时优先关闭卡片；运镜中退出运镜；鼠标已捕获时释放鼠标并在 HUD 提示“按 Esc 再次退出 / 点击继续漫游”；鼠标未捕获时再次按 `Esc` 干净退出游戏。点击鼠标可重新捕获视角。
-- 正常游玩时显示轻量 HUD：左下角操作提示、中心准星小点、状态切换时的短时 toast；所有命令行预览模式（`check`/`shots`/`bench`/`highbench`/`lowbench`/`reel`）下 HUD 完全隐藏。各动作的按键绑定定义在 [game/project.godot](game/project.godot) 的 `[input]` 段，详表见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+- 正常游玩时显示轻量 HUD：左下角操作提示、中心准星小点、状态切换时的短时 toast；所有命令行预览模式（`check`/`shots`/`bench`/`highbench`/`lowbench`/`diegeticbench`/`reel`）下 HUD 完全隐藏。各动作的按键绑定定义在 [game/project.godot](game/project.godot) 的 `[input]` 段，详表见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ### B-03 压载紧急排压演练
 
@@ -29,6 +29,16 @@
 6. 解锁 `B-03` 气密舱门，进入完成态；按 `R` 可重置全部状态与压差重新体验。
 
 可选互动：`INTERCOM`（值班简报）、`SONAR`（舱外读数）、`B-02` 后舱门（气密隔离检视），不推进或破坏主线。未按规程操作会给出规程提示且不损坏状态；已完成的日志/阀门重复交互会说明当前状态。简报卡为非阻断侧边卡片，按 `E` 或 `Esc` 关闭（`Esc` 优先关卡片，不会同时释放鼠标或退出）。
+
+### 方向 A：舱内物理级声光反馈（Diegetic）与方向 C 接口
+
+方向 A 分三个独立切片实现，默认 CLI/`preview` 下冻结以保持基线画面零漂移：
+
+1. **声场 / 静音 / 雷达同步（Slice 1）**：运行时 `Nautilus` audio bus 统一承载 `hull.ogg`、交互 SFX 与 4 个 16kHz 内存合成层（3.2s 船体应力循环、1.2s V-04 泄压、2.0s V-05 吹除、0.7s 声纳 ping）；`M` 同时切 bus mute 与既有 `stream_paused`（统一静音）；`diegetic_controller.gd` 以 CPU `radar_phase` 驱动 `radar.gdshader` 扫线并回绕触发 ping；`diegeticbench` 可单独测真实叠加开销。
+2. **全舱灯光与 `Glow*` 编排（Slice 2）**：`cabin_lighting.gd` 按压差/警报/脉冲调制应急灯、下排红橙灯、扫灯变频、工作灯、前舱冷光、`GlowGreen`/`GlowCool`，`alarm=0` 且 `purge=0` 时精确回归基线；`L` 键覆盖范围、基础能量与 `shots/red.png` 语义保持不变，不写 `visible`/阴影/SSR/体积雾/环境光。
+3. **表面 / 流体 / 胶片联动（Slice 3）**：`ocean.gdshader` 的 `purge_turbulence`（泄压/吹除海水扰动与气泡）、`metal.gdshader` 的 `deck_alarm`（仅甲板/条纹 `CLEARCOAT`/`EMISSION` 微脉动）、`film.gdshader` 的 `alarm_vignette`（极微弱红橙边缘暗角）；三个 uniform 默认 `0.0` 时整段跳过，输出与旧基线严格等价，零额外纹理采样。
+
+**方向 C（未来 Blender 拆件）预留接口**：`interaction_controller.gd` 提供 `signal interacted(spot_id, changed)` 与空注册表 `interactable_visuals: Dictionary`；`diegetic_controller.gd` 提供 `signal mission_reset()` 及公开可读的 `alarm_level`/`pressure_norm`/`vent_pulse`/`purge_pulse`/`purge_turbulence`/`deck_alarm`/`alarm_vignette`/`radar_phase`/`sonar_ping`。拆件网格约定命名为 `Valve_V03_Wheel`、`Valve_V04_Wheel`、`Valve_V05_Wheel`、`Hatch_B03_Wheel`、`SysBulb_Green`/`SysBulb_Amber`/`SysBulb_Red`；既有 9 个交互 ID、坐标、层 2 `Area3D` 与射线层、`Glow*`/`Radar`/`Ocean`/`Metal`/`GaugeGlass` 材质 tag 保持不变。详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 的 Diegetic 与 Shader 章节。
 
 ## 开发者命令行工具
 
@@ -47,6 +57,7 @@ godot --headless --path game --import
 | `godot --path game -- bench` | 使用 `ULTRA`（默认）预设进行约 6.5 秒自动漫游采样，输出 `BENCH (<宽>, <高>) avgFPS <v> p95ms <v> tris <v>`（此前另有一行 `PRESET <NAME>`）。 |
 | `godot --path game -- highbench` | 使用 `HIGH` 预设执行同样的基准测试（关闭 SSR 与全部灯阴影，保留体积雾、TAA 与 1600 目标宽度，详见下方画质预设）。 |
 | `godot --path game -- lowbench` | 使用 `LOW` 预设执行同样的基准测试（关闭 SSR、体积雾、TAA、全部灯阴影与 DOF，3D 目标宽度 960）。 |
+| `godot --path game -- diegeticbench` | 使用 `ULTRA` 预设执行同样的基准测试，但显式启用 diegetic 逻辑（灯光编排、雷达相位/ping、`ocean`/`metal`/`film` 联动）；仍禁用 HUD 与新音频层，用于配对 `bench` 评估方向 A 开销。 |
 | `godot --path game -- reel` | 运镜录制模式：镜头巡游 20 秒后自动退出。 |
 
 画质预设与 `P` 键循环（默认 `ULTRA`，与基线画面一致）：
@@ -55,14 +66,14 @@ godot --headless --path game --import
 - `HIGH`（`highbench` / 按 `P` 一次）：关闭 SSR 与全部灯阴影；保留体积雾、TAA、SSAO、Glow、ReflectionProbe、Film、全部 31 盏可见灯；目标宽度 1600；允许 DOF。
 - `LOW`（`lowbench` / 再按 `P` 一次）：关闭 SSR、体积雾、TAA、全部灯阴影与 DOF；保留 SSAO、Glow、ReflectionProbe、Film、全部灯光数量；3D 目标宽度 960（1600×900 下内部约 960×540）。
 
-- **参数不能带前导横线**：写成 `-- --check` 时用户参数是 `["--check"]`，不会命中任何模式，游戏会按正常交互启动并在无头环境中挂起（看起来像卡死）。`shots`/`bench`/`highbench`/`lowbench`/`reel` 同理。
+- **参数不能带前导横线**：写成 `-- --check` 时用户参数是 `["--check"]`，不会命中任何模式，游戏会按正常交互启动并在无头环境中挂起（看起来像卡死）。`shots`/`bench`/`highbench`/`lowbench`/`diegeticbench`/`reel` 同理。
 - **`NAUT_SHOTS` 行为**：`shots` 使用该环境变量作为输出目录。未设置、或路径无法创建时会打印清晰错误并以退出码 1 结束；若该路径已存在且是普通文件，会在创建目录前直接报错说明“是普通文件而不是目录”（不会再出现误导性的 `(error 0)`），不修改原文件内容；目录不存在（含多级嵌套）会自动创建；运行中写 PNG 失败也会报错并计入非零退出码。
 - 所有命令行模式都会禁用输入并隐藏 HUD；退出时统一先停止音频并等待 2 次 `AudioServer` mix 周期释放播放实例，因此 `check` 的实时耗时会略高于纯逻辑自检（约 0.5 秒量级）。
 
 ## 项目结构
 
 - 入口场景为 [game/main.tscn](game/main.tscn)，入口脚本为 [game/scripts/main.gd](game/scripts/main.gd)。
-- 运行时代码位于 [game/scripts/](game/scripts/)：`main.gd`、`quality.gd`（三档画质预设集中配置）、`mission_state.gd`（B-03 排压纯状态机）、`interactable.gd`（Area3D 交互热区）、`interaction_controller.gd`（交互射线、9 个交互点与程序化音效）、`cabin_materials.gd`、`cabin_lighting.gd`、`cabin_collisions.gd`、`player_controller.gd`、`camera_reel.gd`、`audio_controller.gd`、`debug_tools.gd`、`hud.gd`。
+- 运行时代码位于 [game/scripts/](game/scripts/)：`main.gd`、`quality.gd`（三档画质预设集中配置）、`mission_state.gd`（B-03 排压纯状态机）、`interactable.gd`（Area3D 交互热区）、`interaction_controller.gd`（交互射线、9 个交互点、程序化音效与方向 C 信号/注册表）、`cabin_materials.gd`（含 `glow_materials`/`radar_material`/`ocean_material`/`metal_materials`/`deck_metal_materials`）、`cabin_lighting.gd`（含 `film_material` 与压差灯光编排）、`cabin_collisions.gd`、`player_controller.gd`、`camera_reel.gd`、`audio_controller.gd`（`Nautilus` bus 与 4 个内存层）、`diegetic_controller.gd`（方向 A 声光编排与方向 C 状态接口）、`debug_tools.gd`、`hud.gd`。
 - 模块职责、节点树、启动顺序、`InputMap` 与状态机、Shader uniform 镜像规则见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 - 分支状态、后续路线图、多人协作与文件锁定约定见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
