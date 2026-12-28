@@ -1,5 +1,7 @@
 extends Node3D
 
+signal interacted(spot_id: String, changed: bool)
+
 const Interactable=preload("res://scripts/interactable.gd")
 
 const REACH:=2.8
@@ -19,6 +21,7 @@ var main
 var player
 var mission
 var interactables:={}
+var interactable_visuals:Dictionary={}
 var focused_id:=""
 var _focused_prompt:=""
 var _query:PhysicsRayQueryParameters3D
@@ -78,7 +81,9 @@ func _find_target(from:Vector3,to:Vector3)->String:
 
 func interact_focused()->Dictionary:
     if focused_id.is_empty():return {}
-    return mission.interact(focused_id)
+    var result=mission.interact(focused_id)
+    interacted.emit(focused_id,bool(result.get("changed",false)))
+    return result
 
 func refresh_prompt()->void:
     if focused_id.is_empty():return

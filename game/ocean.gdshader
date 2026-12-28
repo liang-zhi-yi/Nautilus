@@ -7,6 +7,7 @@ uniform float porthole_threshold_front = 0.0;
 uniform float porthole_threshold_aft = -1.48;
 uniform float porthole_center_y = 1.565;
 uniform float porthole_radius = .453;
+uniform float purge_turbulence = 0.0;
 varying vec3 world;
 void vertex(){world=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;}
 float h(vec2 p){vec3 v=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);}
@@ -58,6 +59,13 @@ void fragment(){
  float opacity=.5+rim*.54;
  float arc=c.y+.25*c.x*c.x-.34*ray.y; float strip=smoothstep(.66,.73,arc)*(1.-smoothstep(.75,.84,arc))*max(0.,1.-abs(c.x-.22+ray.z*.61)*2.1);
  vec3 glass=vec3(.078,.11,.126)*(dust.r*.29+strip*.56+max(drop,0.)*2.5)*opacity;
+ float turb=purge_turbulence;
+ if(turb>0.0){
+    float churn=sin(uv.x*31.+TIME*3.7+sin(uv.y*17.-TIME*2.9))*sin(uv.y*27.-TIME*3.3);
+    sea=mix(sea,sea*1.22+vec3(.020,.050,.055),clamp(turb*(.25+.15*churn),0.,.55));
+    float bubbles=spray(uv0*37.+vec2(TIME*.09,-TIME*.12))*spray(uv0*61.-vec2(TIME*.05,TIME*.07));
+    glass+=vec3(.060,.110,.120)*bubbles*turb*.9;
+ }
  EMISSION=sea*(1.-rim*.78)*1.73+glass;
  ALBEDO=vec3(.001,.005,.009);
  ROUGHNESS=.17+.36*dust.r;

@@ -77,6 +77,39 @@ func verify()->void:
             failures+=1
     if lighting._diegetic_active or lighting.glow_green==null:
         failures+=1
+    if main.materials.ocean_material==null or main.materials.deck_metal_materials.is_empty() or lighting.film_material==null:
+        failures+=1
+    else:
+        var ocean_default=main.materials.ocean_material.get_shader_parameter("purge_turbulence")
+        if ocean_default==null or not is_equal_approx(float(ocean_default),0.0):
+            failures+=1
+        var ocean_uniforms=[]
+        for u in main.materials.ocean_material.shader.get_shader_uniform_list():
+            ocean_uniforms.append(u.name)
+        if "purge_turbulence" not in ocean_uniforms:
+            failures+=1
+        var deck_uniforms=[]
+        for deck_mat in main.materials.deck_metal_materials:
+            var deck_default=deck_mat.get_shader_parameter("deck_alarm")
+            if deck_default==null or not is_equal_approx(float(deck_default),0.0):
+                failures+=1
+            if deck_uniforms.is_empty():
+                for u in deck_mat.shader.get_shader_uniform_list():
+                    deck_uniforms.append(u.name)
+        if "deck_alarm" not in deck_uniforms:
+            failures+=1
+        var film_default=lighting.film_material.get_shader_parameter("alarm_vignette")
+        if film_default==null or not is_equal_approx(float(film_default),0.0):
+            failures+=1
+        var film_uniforms=[]
+        for u in lighting.film_material.shader.get_shader_uniform_list():
+            film_uniforms.append(u.name)
+        if "alarm_vignette" not in film_uniforms:
+            failures+=1
+    if not interactions.has_signal("interacted") or not (interactions.interactable_visuals is Dictionary) or not main.diegetic.has_signal("mission_reset"):
+        failures+=1
+    if main.diegetic._last_purge_turbulence!=0.0 or main.diegetic._last_deck_alarm!=0.0 or main.diegetic._last_alarm_vignette!=0.0:
+        failures+=1
     for d in [Vector3.FORWARD,Vector3.BACK,Vector3.RIGHT,Vector3.LEFT]:
         player.pilot.position=Vector3(.0,.025,0.)
         var hit=player.pilot.move_and_collide(d*6.)
@@ -463,6 +496,68 @@ func verify()->void:
     if not is_equal_approx(lighting.glow_green.emission_energy_multiplier,base_green) or not is_equal_approx(lighting.cold.emission_energy_multiplier,base_cold):
         failures+=1
     if not lighting.power:
+        failures+=1
+    var ocean_mat=main.materials.ocean_material
+    var film_mat=lighting.film_material
+    var diegetic_node=main.diegetic
+    diegetic_node.active=true
+    diegetic_node.alarm_level=0.0
+    diegetic_node.purge_pulse=0.0
+    diegetic_node.vent_pulse=0.0
+    diegetic_node._sync_effect_values()
+    diegetic_node.on_mission_action("valve_v04",{"changed":true})
+    if not is_equal_approx(diegetic_node.vent_pulse,.45) or not is_equal_approx(diegetic_node.purge_turbulence,.45):
+        failures+=1
+    if not is_equal_approx(float(ocean_mat.get_shader_parameter("purge_turbulence")),.45):
+        failures+=1
+    diegetic_node._process(.3)
+    if not is_equal_approx(diegetic_node.vent_pulse,.2) or not is_equal_approx(diegetic_node.purge_turbulence,.2):
+        failures+=1
+    if not is_equal_approx(float(ocean_mat.get_shader_parameter("purge_turbulence")),.2):
+        failures+=1
+    diegetic_node.on_mission_action("valve_v05",{"changed":true})
+    if not is_equal_approx(diegetic_node.purge_pulse,1.0) or not is_equal_approx(diegetic_node.purge_turbulence,1.0):
+        failures+=1
+    if not is_equal_approx(float(ocean_mat.get_shader_parameter("purge_turbulence")),1.0):
+        failures+=1
+    diegetic_node._process(.5)
+    if not is_equal_approx(diegetic_node.purge_pulse,.75) or not is_equal_approx(diegetic_node.vent_pulse,0.0) or not is_equal_approx(diegetic_node.purge_turbulence,.75):
+        failures+=1
+    if not is_equal_approx(float(ocean_mat.get_shader_parameter("purge_turbulence")),.75):
+        failures+=1
+    diegetic_node.alarm_level=1.0
+    diegetic_node._sync_effect_values()
+    if not is_equal_approx(diegetic_node.deck_alarm,1.0) or not is_equal_approx(diegetic_node.alarm_vignette,1.0):
+        failures+=1
+    for deck_mat in main.materials.deck_metal_materials:
+        if not is_equal_approx(float(deck_mat.get_shader_parameter("deck_alarm")),1.0):
+            failures+=1
+    if not is_equal_approx(float(film_mat.get_shader_parameter("alarm_vignette")),1.0):
+        failures+=1
+    diegetic_node.alarm_level=0.0
+    diegetic_node.vent_pulse=0.0
+    diegetic_node.purge_pulse=0.0
+    diegetic_node._sync_effect_values()
+    if diegetic_node.purge_turbulence!=0.0 or diegetic_node.deck_alarm!=0.0 or diegetic_node.alarm_vignette!=0.0:
+        failures+=1
+    if float(ocean_mat.get_shader_parameter("purge_turbulence"))!=0.0:
+        failures+=1
+    for deck_mat in main.materials.deck_metal_materials:
+        if float(deck_mat.get_shader_parameter("deck_alarm"))!=0.0:
+            failures+=1
+    if float(film_mat.get_shader_parameter("alarm_vignette"))!=0.0:
+        failures+=1
+    diegetic_node.active=false
+    diegetic_node.set_process(false)
+    diegetic_node.reset()
+    if diegetic_node.active:
+        failures+=1
+    if float(ocean_mat.get_shader_parameter("purge_turbulence"))!=0.0 or float(film_mat.get_shader_parameter("alarm_vignette"))!=0.0:
+        failures+=1
+    for deck_mat in main.materials.deck_metal_materials:
+        if float(deck_mat.get_shader_parameter("deck_alarm"))!=0.0:
+            failures+=1
+    if not is_equal_approx(float(main.materials.radar_material.get_shader_parameter("radar_phase")),-1.0):
         failures+=1
     Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
     if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:

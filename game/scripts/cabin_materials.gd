@@ -30,10 +30,16 @@ const METAL_REFLECT_Z1:=2.235
 const METAL_REFLECT_X:=.72
 var radar_material:ShaderMaterial
 var glow_materials:Dictionary={}
+var ocean_material:ShaderMaterial
+var metal_materials:Array[ShaderMaterial]=[]
+var deck_metal_materials:Array[ShaderMaterial]=[]
 
 func apply(host:Node3D)->StandardMaterial3D:
     var cold:StandardMaterial3D
     glow_materials.clear()
+    ocean_material=null
+    metal_materials.clear()
+    deck_metal_materials.clear()
     var model=CABIN_SCENE.instantiate()
     host.add_child(model)
     for obj in model.get_children():
@@ -81,6 +87,8 @@ func apply(host:Node3D)->StandardMaterial3D:
                 sm.set_shader_parameter("porthole_threshold_aft",OCEAN_PORTHOLE_THRESHOLD_AFT)
                 sm.set_shader_parameter("porthole_center_y",OCEAN_PORTHOLE_CENTER_Y)
                 sm.set_shader_parameter("porthole_radius",OCEAN_PORTHOLE_RADIUS)
+                sm.set_shader_parameter("purge_turbulence",0.0)
+                ocean_material=sm
                 obj.set_surface_override_material(i,sm)
             elif obj.name!="Markings" and tag not in METAL_SKIP_TAGS:
                 var sm=ShaderMaterial.new()
@@ -99,5 +107,9 @@ func apply(host:Node3D)->StandardMaterial3D:
                 sm.set_shader_parameter("porthole_reflect_z0",METAL_REFLECT_Z0)
                 sm.set_shader_parameter("porthole_reflect_z1",METAL_REFLECT_Z1)
                 sm.set_shader_parameter("porthole_reflect_x",METAL_REFLECT_X)
+                if deck or tag=="Stripe":
+                    sm.set_shader_parameter("deck_alarm",0.0)
+                    deck_metal_materials.append(sm)
+                metal_materials.append(sm)
                 obj.set_surface_override_material(i,sm)
     return cold
